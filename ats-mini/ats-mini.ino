@@ -887,6 +887,16 @@ void loop()
     pb1.update(false, 0);
     needRedraw = true;
   }
+  else if(!physicalPushAndRotate && button.isLongPressed && !sleepOn() && menuHelpOpen())
+  {
+    // Show the help while the button is still held. The press ends here too,
+    // or it would go on to switch the display off.
+    drawScreen();
+    while(digitalRead(ENCODER_PUSH_BUTTON) == LOW) delay(10);
+    pb1.update(false, 0);
+    elapsedSleep = elapsedCommand = millis();
+    needRedraw = true;
+  }
   else if(!physicalPushAndRotate && button.isLongPressed)
   {
     sleepOn(!sleepOn());
@@ -913,7 +923,7 @@ void loop()
        currentCmd != CMD_MEMSCAN && currentCmd != CMD_STATIONS &&
        currentCmd != CMD_LOADSTN && currentCmd != CMD_AFLIST && currentCmd != CMD_EONLIST &&
        currentCmd != CMD_DXWATCH && currentCmd != CMD_DEBUG &&
-       currentCmd != CMD_OTANOTES && currentCmd != CMD_GAME &&
+       currentCmd != CMD_OTANOTES && currentCmd != CMD_HELP && currentCmd != CMD_GAME &&
        currentCmd != CMD_DXLOG && currentCmd != CMD_PTYSEARCH)
     {
       currentCmd = CMD_NONE;

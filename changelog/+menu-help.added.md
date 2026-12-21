@@ -1,0 +1,1 @@
+**Help on the receiver**: hold the encoder for two seconds on an option of **Menu** or **Settings** to read what it does in plain words. Rotate for the next option, click to go back. Holding the encoder in these two menus no longer turns the display off; everywhere else it still does.

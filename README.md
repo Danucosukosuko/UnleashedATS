@@ -46,6 +46,7 @@ FM-DX style remote control page.
 | 🧰 | **Web updater.** Update from the browser over USB, with the variant detected and the settings kept, and watch and control the receiver live, screen included. | [Web updater](https://danucosukosuko.github.io/UnleashedATS/update/) |
 | 🛟 | **Recovery app.** A recovery app in a partition of its own, out of reach of updates: hold the encoder at power on to start either firmware slot, install a firmware from the browser or GitHub, erase data part by part or go to USB flashing, from the receiver or its own web page. It starts by itself when the firmware is broken, and an update that does not start is rolled back. | Power on |
 | 🎨 | **Theme editor.** Make your own color themes in the browser with a live preview on the receiver, and hide the built-in ones you do not use. | `http://ats-mini.local/themes` |
+| ❓ | **Help on the receiver.** Hold the encoder for two seconds on any menu option to read what it does, in plain words. | Menu, Settings |
 | 👋 | **Welcome screen** the first time the firmware runs and after each update. | Boot |
 
 ## Fewer restrictions

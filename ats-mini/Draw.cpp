@@ -557,7 +557,8 @@ void drawScreen()
   // Clear screen buffer
   spr.fillSprite(TH.bg);
 
-  // Release notes and the game take the whole screen
+  // Help, release notes and the game take the whole screen
+  if(currentCmd==CMD_HELP) { menuHelpDraw(); return; }
   if(currentCmd==CMD_OTANOTES) { notesDraw(); return; }
   if(currentCmd==CMD_GAME) { gameDraw(); return; }
   if(currentCmd==CMD_DXLOG) { dxLogDraw(); return; }

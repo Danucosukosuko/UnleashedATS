@@ -37,7 +37,7 @@ Controls are implemented through the encoder knob:
 | Rotate                 | Tunes frequency or adjusts volume in VFO mode, navigates menus, adjusts parameters.                  |
 | Click (<0.5 sec)       | Opens menu, selects.                                                  |
 | Short press (>0.5 sec) | Selects the other dial function in VFO mode, context-dependent action in other modes. |
-| Long press (>2 sec)    | Sleep on/off.                                                         |
+| Long press (>2 sec)    | Sleep on/off. In the menus, explains the highlighted option.          |
 | Press and rotate       | Direct frequency input mode, fine tuning in Seek mode.                |
 
 ### Direct frequency input mode
@@ -50,6 +50,8 @@ Controls are implemented through the encoder knob:
 ## Menu
 
 The menu can be invoked by clicking the encoder button and is closed automatically after a couple of seconds.
+
+To read what an option does, highlight it in **Menu** or **Settings** and hold the encoder for two seconds. Rotate to read about the next option, click to go back to the menu.
 
 * **Mode** - FM (only available on the VHF band); LSB, USB, AM (available on other bands). The receiver doesn't support the NFM mode (on any band, including the CB) due to limitations of the SI4732 chip.
 * **Band** - List of [Bands](#bands-table).

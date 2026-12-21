@@ -15,6 +15,7 @@
 #include "DxWatch.h"
 #include "Debug.h"
 #include "Notes.h"
+#include "Help.h"
 #include "Game.h"
 #include "Recovery.h"
 #include "PtySearch.h"
@@ -2333,6 +2334,25 @@ static void clickSettings(int cmd, bool shortPress)
   }
 }
 
+//
+// Help for the highlighted option of the menu or the settings
+//
+static uint16_t helpCmd = CMD_MENU;   // Menu to go back to
+
+bool menuHelpOpen()
+{
+  if(currentCmd!=CMD_MENU && currentCmd!=CMD_SETTINGS) return(false);
+  helpCmd = currentCmd;
+  currentCmd = CMD_HELP;
+  return(true);
+}
+
+void menuHelpDraw()
+{
+  if(helpCmd==CMD_SETTINGS) helpDraw(settings[settingsIdx], settingsIdx, visibleSettings());
+  else helpDraw(menu[menuIdx], menuIdx, ITEM_COUNT(menu));
+}
+
 bool doSideBar(uint16_t cmd, int16_t enc, int16_t enca)
 {
   // Ignore idle encoder
@@ -2404,6 +2424,9 @@ bool doSideBar(uint16_t cmd, int16_t enc, int16_t enca)
       updateFwArmed = false;
       break;
     case CMD_OTANOTES:   notesRotate(enc);break;
+    case CMD_HELP:
+      if(helpCmd==CMD_SETTINGS) doSettings(scrollDirection * enc); else doMenu(scrollDirection * enc);
+      break;
     case CMD_DXLOG:      dxLogRotate(scrollDirection * enc);break;
     case CMD_PTYSEARCH:  ptySearchRotate(scrollDirection * enc);break;
     case CMD_GAME:       gameRotate(enca);break;
@@ -2423,6 +2446,7 @@ bool clickHandler(uint16_t cmd, bool shortPress)
     case CMD_SETTINGS: clickSettings(settingsIdx, shortPress);break;
     case CMD_UPDATEFW: clickUpdateFw();break;
     case CMD_OTANOTES: notesClick();break;
+    case CMD_HELP:     currentCmd = helpCmd;break;
     case CMD_DXLOG:    dxLogClick();break;
     case CMD_PTYSEARCH: ptySearchClick();break;
     case CMD_GAME:     gameClick();break;

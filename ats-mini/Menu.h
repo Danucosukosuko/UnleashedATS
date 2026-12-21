@@ -68,6 +68,7 @@
 #define CMD_PTYSEARCH  0x4300 // PTY Search
 #define CMD_AMP_CLASS  0x4400 // Speaker amplifier class
 #define CMD_SPEAKER    0x4500 // Speaker on or off
+#define CMD_HELP       0x4600 // What a menu option does
 
 // UI Layouts
 #define UI_DEFAULT  0
@@ -152,6 +153,8 @@ void drawSideBar(uint16_t cmd, int x, int y);
 bool doSideBar(uint16_t cmd, int16_t enc, int16_t enca);
 void doSelectDigit(int16_t enc);
 bool clickHandler(uint16_t cmd, bool shortPress);
+bool menuHelpOpen();
+void menuHelpDraw();
 void selectBand(uint8_t idx, bool drawLoadingPatch = true);
 void applyFmStereo();
 void applyDxMode();

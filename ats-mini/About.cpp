@@ -50,9 +50,11 @@ void drawAboutHelp(uint8_t arrow)
   {
     spr.drawString("Rotate the encoder to see", 108, 70 + 16 * 3, FONT_SMALL);
     spr.drawString("the next page.", 108, 70 + 16 * 4, FONT_SMALL);
+    spr.drawString("Hold it on an option for help.", 108, 70 + 16 * 5, FONT_SMALL);
   }
   else
   {
+    spr.drawString("Hold it on an option for help.", 108, 70 + 16 * 3, FONT_SMALL);
     spr.drawString("To see this screen again,", 108, 70 + 16 * 4, FONT_SMALL);
     spr.drawString("go to Menu > Settings > About.", 108, 70 + 16 * 5, FONT_SMALL);
   }
