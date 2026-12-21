@@ -192,8 +192,8 @@ void debugReleaseHolds()
 {
   // Whatever comes after the download mode must drive these pins again
   for(size_t i=0 ; i<ITEM_COUNT(heldHigh) ; i++) gpio_hold_dis((gpio_num_t)heldHigh[i]);
-  gpio_hold_dis((gpio_num_t)AUDIO_MUTE);
-  if(PIN_AMP_EN >= 0) gpio_hold_dis((gpio_num_t)PIN_AMP_EN);
+  if(AUDIO_MUTE >= 0) gpio_hold_dis((gpio_num_t)AUDIO_MUTE);
+  gpio_hold_dis((gpio_num_t)PIN_AMP_EN);
   // Held down to ask the bootloader for the recovery app
   gpio_hold_dis((gpio_num_t)ENCODER_PUSH_BUTTON);
 }
@@ -242,10 +242,13 @@ void debugRebootToDownload(bool radioUp)
 
   // Quiet while waiting
   if(radioUp) rx.setVolume(0);
-  digitalWrite(AUDIO_MUTE, HIGH);
-  if(PIN_AMP_EN >= 0) digitalWrite(PIN_AMP_EN, LOW);
-  gpio_hold_en((gpio_num_t)AUDIO_MUTE);
-  if(PIN_AMP_EN >= 0) gpio_hold_en((gpio_num_t)PIN_AMP_EN);
+  if(AUDIO_MUTE >= 0)
+  {
+    digitalWrite(AUDIO_MUTE, HIGH);
+    gpio_hold_en((gpio_num_t)AUDIO_MUTE);
+  }
+  digitalWrite(PIN_AMP_EN, !AMP_ENABLE_LEVEL);
+  gpio_hold_en((gpio_num_t)PIN_AMP_EN);
 
   // The backlight is PWM, which cannot be latched: plain on instead
   ledcDetach(PIN_LCD_BL);

@@ -88,6 +88,7 @@ uint8_t FmRegionIdx = 0;                // FM Region
 uint16_t currentBrt = 130;              // Display brightness, range = 10 to 255 in steps of 5
 uint16_t currentSleep = DEFAULT_SLEEP;  // Display sleep timeout, range = 0 to 255 in steps of 5
 long elapsedSleep = millis();           // Display sleep timer
+bool dialVolume = false;                // Main-screen dial controls volume
 bool encoderAcceleration = true;        // Accelerate fast encoder rotation
 bool zoomMenu = false;                  // Display zoomed menu item
 int8_t scrollDirection = 1;             // Menu scroll direction
@@ -143,17 +144,16 @@ void setup()
   pinMode(ENCODER_PIN_A, INPUT_PULLUP);
   pinMode(ENCODER_PIN_B, INPUT_PULLUP);
 
-  // Initially disable the audio amplifier until the SI4732 has been setup,
-  // if the target board exposes a separate amplifier enable pin.
-  if(PIN_AMP_EN >= 0)
-  {
-    pinMode(PIN_AMP_EN, OUTPUT);
-    digitalWrite(PIN_AMP_EN, LOW);
-  }
+  // Keep the amplifier off during radio initialization.
+  pinMode(PIN_AMP_EN, OUTPUT);
+  digitalWrite(PIN_AMP_EN, !AMP_ENABLE_LEVEL);
 
   // Firmware owns the mute pin so library power-up cannot release it
-  pinMode(AUDIO_MUTE, OUTPUT);
-  digitalWrite(AUDIO_MUTE, LOW); // Keep inactive until the hardware setting is loaded.
+  if(AUDIO_MUTE >= 0)
+  {
+    pinMode(AUDIO_MUTE, OUTPUT);
+    digitalWrite(AUDIO_MUTE, LOW); // Keep inactive until the hardware setting is loaded.
+  }
 
   // Enable SI4732 VDD
   pinMode(PIN_POWER_ON, OUTPUT);
@@ -238,7 +238,7 @@ void setup()
     while(digitalRead(ENCODER_PUSH_BUTTON)==LOW) delay(100);
   }
 
-  digitalWrite(AUDIO_MUTE, audioClamp ? HIGH : LOW);
+  if(AUDIO_MUTE >= 0) digitalWrite(AUDIO_MUTE, audioClamp ? HIGH : LOW);
 
   // Start a fresh countdown using the configured duration.
   offTimerRestart();
@@ -252,9 +252,8 @@ void setup()
   // Band limits changed in debug mode
   debugApplyBandLimits();
 
-  // Audio Amplifier Enable. G8PTN: Added
-  // After the SI4732 has been setup, enable the audio amplifier
-  if(PIN_AMP_EN >= 0) digitalWrite(PIN_AMP_EN, HIGH);
+  // Boards with a separate clamp pin can enable the amplifier before tuning.
+  if(AUDIO_MUTE >= 0) enableAmp();
 
   patchesInit();
 
@@ -284,6 +283,9 @@ void setup()
   // ICACHE_RAM_ATTR void rotaryEncoder(); see rotaryEncoder implementation below.
   attachInterrupt(digitalPinToInterrupt(ENCODER_PIN_A), rotaryEncoder, CHANGE);
   attachInterrupt(digitalPinToInterrupt(ENCODER_PIN_B), rotaryEncoder, CHANGE);
+
+  receiverName = prefsReceiverName();
+  if(receiverName.isEmpty()) receiverName = RECEIVER_NAME;
 
   // Connect WiFi, if necessary. Recovery from safe mode turns it on.
   netInit(safeModeWifi()? NET_AP_CONNECT : wifiModeIdx);
@@ -553,28 +555,30 @@ void showFrequencySeek(uint16_t freq)
   drawScreen();
 }
 
-//
-// Run the receiver seek up or down from the current frequency
-//
-static void seekStation(int16_t enc)
+// Hardware station seek, independent of the menu's schedule-seek setting.
+bool seekStation(bool up)
 {
-  // Clear stale parameters
+  if(currentMode != FM && currentMode != AM) return false;
+  muteOn(MUTE_TEMP, true);
   clearStationInfo();
   rssi = snr = 0;
 
-  // Clear only the encoder latch. Pending remote input cancels the seek
-  // and is consumed without executing its command.
+  // Pending input cancels the seek and is consumed without executing its command.
   seekStop = false;
   if(!consumeAbortPending())
   {
-    uint32_t savedFrequency = currentFrequency;
-    rx.seekStationProgress(showFrequencySeek, consumeAbortPending, enc>0? 1 : 0);
-    uint32_t target = freqToHz(rx.getCurrentFrequency(), currentMode);
-    // Cancellation status can precede the final hardware frequency.
-    // Retune and confirm the reported position before accepting it.
+    const uint32_t savedFrequency = currentFrequency;
+    rx.seekStationProgress(showFrequencySeek, consumeAbortPending, up ? 1 : 0);
+    const uint32_t target = freqToHz(rx.getCurrentFrequency(), currentMode);
+    // Cancellation can precede the final hardware frequency; confirm it before reporting.
     currentFrequency = savedFrequency;
     updateFrequency(target, true);
   }
+
+  clearStationInfo();
+  identifyFrequency(currentFrequency);
+  muteOn(MUTE_TEMP, false);
+  return true;
 }
 
 //
@@ -582,14 +586,17 @@ static void seekStation(int16_t enc)
 //
 void seekFrequency(int8_t dir)
 {
-  muteOn(MUTE_TEMP, true, !audioClamp);
-  if(isSSB())
-    updateFrequency(currentFrequency + (int64_t)dir * getCurrentStep()->step, true);
-  else
-    seekStation(dir);
+  if(!isSSB())
+  {
+    seekStation(dir > 0);
+    return;
+  }
+
+  muteOn(MUTE_TEMP, true);
+  updateFrequency(currentFrequency + (int64_t)dir * getCurrentStep()->step, true);
   clearStationInfo();
   identifyFrequency(currentFrequency);
-  muteOn(MUTE_TEMP, false, !audioClamp);
+  muteOn(MUTE_TEMP, false);
 }
 
 //
@@ -597,22 +604,22 @@ void seekFrequency(int8_t dir)
 //
 bool doSeek(int16_t enc, int16_t enca)
 {
+  // Rebuild the memory contents from a full sweep of the band
+  const bool autoStore = seekMode() == SEEK_AUTO;
+  if(autoStore && !enc) return false;
+
+  const bool scheduleSeek = seekMode() == SEEK_SCHEDULE;
+  if(!autoStore && !scheduleSeek && !isSSB()) return seekStation(enc > 0);
+
   // Silence seek audio using the configured hardware mute method.
-  muteOn(MUTE_TEMP, true, !audioClamp);
-  if(seekMode() == SEEK_DEFAULT)
-  {
-    if(isSSB())
-    {
-      updateFrequency(currentFrequency + (int64_t)enca * getCurrentStep()->step, true);
-    }
-    else seekStation(enc);
-  }
-  else if(seekMode() == SEEK_AUTO && enc)
-  {
-    // Rebuild the memory contents from a full sweep of the band
+  muteOn(MUTE_TEMP, true);
+  if(autoStore)
     autoStoreAndReport(ATS_CLEAR_ALL);
+  else if(!scheduleSeek)
+  {
+    updateFrequency(currentFrequency + (int64_t)enca * getCurrentStep()->step, true);
   }
-  else if(seekMode() == SEEK_SCHEDULE && enc)
+  else if(enc)
   {
     uint8_t hour, minute;
     // Clock is valid because the above seekMode() call checks that
@@ -631,7 +638,7 @@ bool doSeek(int16_t enc, int16_t enca)
   // Check for named frequencies
   identifyFrequency(currentFrequency);
   // Will need a redraw
-  muteOn(MUTE_TEMP, false, !audioClamp);
+  muteOn(MUTE_TEMP, false);
   return(true);
 }
 
@@ -748,6 +755,7 @@ bool handleRotation(int16_t enc, int16_t accelerated, bool pressed)
     switch(currentCmd)
     {
       case CMD_NONE:
+      case CMD_TUNE:
         currentCmd = CMD_FREQ;
         changed = true;
         break;
@@ -763,9 +771,11 @@ bool handleRotation(int16_t enc, int16_t accelerated, bool pressed)
   }
   else
   {
-    switch(currentCmd)
+    uint16_t cmd = currentCmd;
+    if(cmd == CMD_NONE) cmd = dialVolume ? CMD_VOLUME : CMD_TUNE;
+    switch(cmd)
     {
-      case CMD_NONE:
+      case CMD_TUNE:
       case CMD_SCAN:
         changed = doTune(accelerated);
         prefsRequestSave(SAVE_CUR_BAND);
@@ -779,7 +789,7 @@ bool handleRotation(int16_t enc, int16_t accelerated, bool pressed)
         prefsRequestSave(SAVE_CUR_BAND);
         break;
       default:
-        changed = doSideBar(currentCmd, enc, accelerated);
+        changed = doSideBar(cmd, enc, accelerated);
         break;
     }
   }
@@ -790,6 +800,7 @@ bool handleRotation(int16_t enc, int16_t accelerated, bool pressed)
 // Shared by the physical button, BLE HID, and ad hoc e/E commands.
 bool handleClick(bool shortPress)
 {
+  const uint16_t shortcut = dialVolume ? CMD_TUNE : CMD_VOLUME;
   elapsedSleep = elapsedCommand = millis();
   if(sleepOn())
   {
@@ -798,7 +809,9 @@ bool handleClick(bool shortPress)
     else if(sleepModeIdx == SLEEP_UNLOCKED)
     {
       if(shortPress && currentCmd == CMD_NONE)
-        currentCmd = CMD_VOLUME;
+        currentCmd = shortcut;
+      else if(currentCmd == CMD_TUNE)
+        currentCmd = CMD_NONE;
       else if(currentCmd == CMD_VOLUME)
         clickHandler(currentCmd, shortPress);
     }
@@ -809,7 +822,7 @@ bool handleClick(bool shortPress)
     if(currentCmd != CMD_NONE)
       currentCmd = CMD_NONE;
     else
-      currentCmd = shortPress ? CMD_VOLUME : CMD_MENU;
+      currentCmd = shortPress ? shortcut : CMD_MENU;
   }
   // Waking the display or loading schedules can take time.
   elapsedSleep = elapsedCommand = millis();
@@ -973,7 +986,7 @@ void loop()
   if(needRedraw) background_timer = currentTime;
   if((currentTime - background_timer) > BACKGROUND_REFRESH_TIME)
   {
-    if(currentCmd == CMD_NONE) needRedraw = true;
+    if(currentCmd == CMD_NONE || currentCmd == CMD_TUNE) needRedraw = true;
     background_timer = currentTime;
   }
 

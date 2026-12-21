@@ -30,7 +30,16 @@ static const char pageConfig[] PROGMEM = R"HTML(<H1>{{title}}</H1>
     <TR><TD CLASS="LABEL">Off Timer</TD><TD><INPUT TYPE="NUMBER" NAME="offtimer" MIN="0" MAX="240" STEP="5" VALUE="{{off_timer}}" REQUIRED><BR><SMALL>Minutes; 0 disables shutdown. Changing the duration restarts the timer.</SMALL></TD></TR>
     <TR><TD CLASS="LABEL">Wi-Fi TX Power</TD><TD><SELECT NAME="wifipower">{{{wifi_power_options}}}</SELECT></TD></TR>
     <TR><TD CLASS="LABEL">Bluetooth LE TX Power</TD><TD><SELECT NAME="blepower">{{{ble_power_options}}}</SELECT></TD></TR>
+    <TR><TD CLASS="LABEL">Speaker Amp Class</TD><TD><SELECT NAME="ampclass" {{amp_disabled}}><OPTION VALUE="0">AB</OPTION><OPTION VALUE="1" {{amp_d}}>D</OPTION></SELECT></TD></TR>
+    <TR><TD CLASS="LABEL"><LABEL FOR="batteryvoltage">Measured Battery Voltage</LABEL></TD><TD>
+      <INPUT TYPE="NUMBER" ID="batteryvoltage" NAME="batteryvoltage" MIN="0" MAX="4.20" STEP="0.001">
+      <BR><SMALL>Receiver reads {{battery_voltage}} V. Unplug USB and enter a multimeter reading (3.00–4.20 V) to calibrate. Enter 0 to restore the default.</SMALL>
+    </TD></TR>
     <TR><TH COLSPAN="2" CLASS="HEADING">Connectivity</TH></TR>
+    <TR><TD CLASS="LABEL"><LABEL FOR="receivername">Receiver Name</LABEL></TD><TD>
+      <INPUT TYPE="text" ID="receivername" NAME="receivername" VALUE="{{receiver_name}}" PLACEHOLDER="{{default_name}}" MAXLENGTH="{{name_max}}" PATTERN="[A-Za-z0-9]([A-Za-z0-9 \-]*[A-Za-z0-9])?">
+      <BR><SMALL>Wi-Fi AP, mDNS and Bluetooth. Use up to {{name_max}} letters (A–Z, a–z), digits, spaces or hyphens. Start and end with a letter or digit. Spaces become hyphens in mDNS. Clear for {{default_name}}. Applies after restart. {{name_notice}}</SMALL>
+    </TD></TR>
     <TR><TD CLASS="LABEL">USB Mode</TD><TD><SELECT NAME="usbmode">{{{usb_options}}}</SELECT></TD></TR>
     <TR><TD CLASS="LABEL">TCP Mode</TD><TD><SELECT NAME="tcpmode">{{{tcp_options}}}</SELECT><BR><SMALL>Listens on port 60000; requires Wi-Fi</SMALL></TD></TR>
     <TR><TD CLASS="LABEL">Bluetooth Mode</TD><TD><SELECT NAME="blemode">{{{ble_options}}}</SELECT></TD></TR>

@@ -5,7 +5,6 @@
 #define VBAT_MON  4                 // GPIO04 -- Battery Monitor PIN
 
 #define BATT_ADC_READS          16  // ADC reads for average calculation (at most 16 to avoid rollover)
-#define BATT_ADC_FACTOR      1.702  // ADC correction factor used for the battery monitor
 #define BATT_CHARGING        4.300  // Above this the receiver runs from USB (load sharing)
 #define BATT_FILTER_TIME       500  // Time between filter updates (msecs)
 #define BATT_FILTER_ALPHA     0.25f // Weight of a new reading in the filter
@@ -33,18 +32,36 @@ static const struct { float volts; uint8_t percent; } batterySoc[] =
   { 3.69, 10 }, { 3.61, 5 }, { 3.27, 0 },
 };
 
+float batteryFactor = DEFAULT_BATTERY_FACTOR;
+
+static float batteryReadADC()
+{
+  int sum = 0;
+  for(int i=0 ; i<BATT_ADC_READS ; i++) sum += analogRead(VBAT_MON);
+  return (float)sum / BATT_ADC_READS;
+}
+
+//
+// Measure the battery voltage once, without filtering
+//
+float batteryRead(float factor)
+{
+  return batteryReadADC() * factor / 1000 + batteryCalMv / 1000.0f;
+}
+
+float batteryCalibrationFactor(float measuredVolts)
+{
+  float adc = batteryReadADC();
+  if(adc <= 0 || adc >= 4095) return 0;
+  return (measuredVolts * 1000 - batteryCalMv) / adc;
+}
+
 //
 // Measure the battery voltage, and return it filtered
 //
 float batteryMonitor()
 {
-  int i, j;
-
-  // Read ADC multiple times
-  for(i=j=0 ; i<BATT_ADC_READS ; i++) j += analogRead(VBAT_MON);
-
-  // Calculate average voltage with correction factor and calibration
-  batteryVolts = ((float)j / BATT_ADC_READS) * BATT_ADC_FACTOR / 1000 + batteryCalMv / 1000.0f;
+  batteryVolts = batteryRead();
 
   // On USB the reading is the supply, not the cell. Coming off it, the
   // filter starts again from the cell voltage

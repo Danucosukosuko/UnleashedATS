@@ -22,6 +22,7 @@
 #include <LittleFS.h>
 
 #include <time.h>
+#include <WiFi.h>
 
 //
 // Bands Menu
@@ -86,9 +87,10 @@ Band bands[] =
 int getTotalBands() { return(ITEM_COUNT(bands)); }
 Band *getCurrentBand() { return(&bands[bandIdx]); }
 
-static int findBand(uint32_t freq, uint8_t mode, int preferredBand)
+static int findBand(uint32_t freq, uint8_t mode, int preferredBand, int8_t preferredMode)
 {
   if(preferredBand >= 0 && preferredBand < getTotalBands() &&
+     (preferredMode < 0 || bands[preferredBand].defaultMode == preferredMode) &&
      isFreqInBand(&bands[preferredBand], freq)) return preferredBand;
 
   int best = -1;
@@ -97,6 +99,7 @@ static int findBand(uint32_t freq, uint8_t mode, int preferredBand)
   for(int i = 0; i < getTotalBands(); i++)
   {
     const Band &band = bands[i];
+    if(preferredMode >= 0 && band.defaultMode != preferredMode) continue;
     if(!isFreqInBand(&band, freq)) continue;
     const uint32_t width = band.maximumFreq - band.minimumFreq;
     // Equal widths prefer the default mode; otherwise keep table order.
@@ -183,18 +186,19 @@ static const char *menu[] =
 #define MENU_FM_REGION    13
 #define MENU_DXMODE       14
 #define MENU_ANTCAP       15
-#define MENU_CALIBRATION  16
-#define MENU_DSP_PATCHES  17
-#define MENU_LOADEIBI     18
-#define MENU_LOADSTN      19
-#define MENU_UPDATEFW     20
-#define MENU_USBMODE      21
-#define MENU_TCPMODE      22
-#define MENU_BLEMODE      23
-#define MENU_WIFIMODE     24
-#define MENU_BATTERY      25
-#define MENU_ABOUT        26
-#define MENU_DEBUG        27  // Only listed in debug mode
+#define MENU_AMP_CLASS    16
+#define MENU_CALIBRATION  17
+#define MENU_DSP_PATCHES  18
+#define MENU_LOADEIBI     19
+#define MENU_LOADSTN      20
+#define MENU_UPDATEFW     21
+#define MENU_USBMODE      22
+#define MENU_TCPMODE      23
+#define MENU_BLEMODE      24
+#define MENU_WIFIMODE     25
+#define MENU_BATTERY      26
+#define MENU_ABOUT        27
+#define MENU_DEBUG        28  // Only listed in debug mode
 
 
 static uint8_t updateFwIdx = 0;
@@ -272,6 +276,7 @@ static const char *settings[] =
   "FM Region",
   "DX Mode",
   "Capacitor",
+  "Amp Class",
   "Calibration",
   "DSP Patches",
   "Load EiBi",
@@ -318,7 +323,7 @@ const char *const fmStereoDesc[] = { "Auto", "Mono" };
 
 int getTotalFMStereoModes() { return(ITEM_COUNT(fmStereoDesc)); }
 
-bool audioClamp = true;
+bool audioClamp = AUDIO_MUTE >= 0;
 
 // Weak signal listening: no soft mute, earlier mono blend, sensitive seek
 bool dxMode = false;
@@ -740,7 +745,7 @@ int getTotalUILayouts() { return(ITEM_COUNT(uiLayoutDesc)); }
 
 uint8_t usbModeIdx = USB_OFF;
 const char *const usbModeDesc[] =
-{ "Off", "Ad hoc", "CAT TS-480" };
+{ "Off", "Ad hoc", "CAT TS-2000", "FM-DX" };
 
 int getTotalUSBModes() { return(ITEM_COUNT(usbModeDesc)); }
 
@@ -750,7 +755,7 @@ int getTotalUSBModes() { return(ITEM_COUNT(usbModeDesc)); }
 
 uint8_t tcpModeIdx = TCP_OFF;
 const char *const tcpModeDesc[] =
-{ "Off", "Ad hoc", "CAT TS-480" };
+{ "Off", "Ad hoc", "CAT TS-2000", "FM-DX" };
 
 int getTotalTCPModes() { return(ITEM_COUNT(tcpModeDesc)); }
 
@@ -761,7 +766,7 @@ int getTotalTCPModes() { return(ITEM_COUNT(tcpModeDesc)); }
 uint8_t bleModeIdx = BLE_OFF;
 static uint8_t bleModeMenuIdx = BLE_OFF;
 const char *const bleModeDesc[] =
-{ "Off", "Ad hoc", "CAT TS-480", "HID", "Unpair All" };
+{ "Off", "Ad hoc", "CAT TS-2000", "FM-DX", "HID", "Unpair All" };
 
 int getTotalBluetoothModes() { return(ITEM_COUNT(bleModeDesc)); }
 
@@ -876,32 +881,32 @@ static uint8_t getMaxFreqInputPos()
 
 static const Bandwidth fmBandwidths[] =
 {
-  { 0, "Auto" }, // Automatic - default
-  { 1, "110k" }, // Force wide (110 kHz) channel filter.
-  { 2, "84k"  },
-  { 3, "60k"  },
-  { 4, "40k"  }
+  { 0, "Auto", 0 }, // Automatic - default
+  { 1, "110k", 110000 }, // Force wide (110 kHz) channel filter.
+  { 2, "84k", 84000 },
+  { 3, "60k", 60000 },
+  { 4, "40k", 40000 }
 };
 
 static const Bandwidth ssbBandwidths[] =
 {
-  { 4, "0.5k" },
-  { 5, "1.0k" },
-  { 0, "1.2k" },
-  { 1, "2.2k" },
-  { 2, "3.0k" },
-  { 3, "4.0k" }
+  { 4, "0.5k", 500 },
+  { 5, "1.0k", 1000 },
+  { 0, "1.2k", 1200 },
+  { 1, "2.2k", 2200 },
+  { 2, "3.0k", 3000 },
+  { 3, "4.0k", 4000 }
 };
 
 static const Bandwidth amBandwidths[] =
 {
-  { 4, "1.0k" },
-  { 5, "1.8k" },
-  { 3, "2.0k" },
-  { 6, "2.5k" },
-  { 2, "3.0k" },
-  { 1, "4.0k" },
-  { 0, "6.0k" }
+  { 4, "1.0k", 1000 },
+  { 5, "1.8k", 1800 },
+  { 3, "2.0k", 2000 },
+  { 6, "2.5k", 2500 },
+  { 2, "3.0k", 3000 },
+  { 1, "4.0k", 4000 },
+  { 0, "6.0k", 6000 }
 };
 
 static const Bandwidth *bandwidths[4] =
@@ -935,6 +940,11 @@ const Bandwidth *getCurrentBandwidth()
   return(&bandwidths[currentMode][getCurrentBandwidthIdx()]);
 }
 
+const Bandwidth *getDefaultBandwidth()
+{
+  return(&bandwidths[currentMode][defaultBwIdx[currentMode]]);
+}
+
 static void setBandwidth()
 {
   uint8_t idx = getCurrentBandwidth()->idx;
@@ -956,6 +966,84 @@ static void setBandwidth()
       rx.setSSBSidebandCutoffFilter(idx==0 || idx==4 || idx==5? 0 : 1);
       break;
   }
+}
+
+static int findBandwidth(uint8_t mode, uint32_t hz)
+{
+  for(int i = 0; i <= getLastBandwidth(mode); i++)
+    if(bandwidths[mode][i].hz == hz) return i;
+  return -1;
+}
+
+bool setBandwidthHz(uint32_t hz)
+{
+  const int idx = findBandwidth(currentMode, hz);
+  if(idx < 0) return false;
+  if(idx != getCurrentBandwidthIdx())
+  {
+    bands[bandIdx].bandwidthIdx = idx;
+    setBandwidth();
+    prefsRequestSave(SAVE_CUR_BAND);
+  }
+  return true;
+}
+
+static void showScanMessage()
+{
+  clearStationInfo();
+  rssi = snr = 0;
+  drawScreen();
+  drawMessage("Scanning...");
+}
+
+static bool resolveScanSettings(uint32_t from, uint32_t to, uint32_t step, uint32_t bandwidth,
+                                int &scanBand, int &bandwidthIdx)
+{
+  if(!step || from > to) return false;
+  scanBand = -1;
+  for(int i = 0; i < getTotalBands(); i++)
+  {
+    if(bands[i].defaultMode != FM && bands[i].defaultMode != AM) continue;
+    if(!isFreqInBand(&bands[i], from) || !isFreqInBand(&bands[i], to)) continue;
+    scanBand = i;
+    break;
+  }
+  if(scanBand < 0) return false;
+  const uint8_t mode = bands[scanBand].defaultMode;
+  const uint32_t resolution = mode == FM ? 10000 : 1000;
+  if(from % resolution || step % resolution) return false;
+  if(!bandwidth) bandwidth = bandwidths[mode][defaultBwIdx[mode]].hz;
+  bandwidthIdx = findBandwidth(mode, bandwidth);
+  return bandwidthIdx >= 0;
+}
+
+bool scanBandRange(uint32_t from, uint32_t to, uint32_t step, uint32_t bandwidth,
+                   ScanSample sample, void *context)
+{
+  int scanBand, bandwidthIdx;
+  if(!sample || !resolveScanSettings(from, to, step, bandwidth, scanBand, bandwidthIdx)) return false;
+  const uint8_t mode = bands[scanBand].defaultMode;
+
+  showScanMessage();
+  const int savedBandIdx = bandIdx;
+  const Band savedBand = bands[scanBand];
+  const uint32_t savedFrequency = currentFrequency;
+  const bool savedMute = muteOn(MUTE_MAIN);
+  // Keep audio muted through both band selections and the sweep.
+  muteOn(MUTE_MAIN, true);
+  bands[scanBand].bandMode = mode;
+  bands[scanBand].currentFreq = from;
+  bands[scanBand].currentStepIdx = defaultStepIdx[mode];
+  bands[scanBand].bandwidthIdx = bandwidthIdx;
+  selectBand(scanBand, false);
+  seekStop = false;
+  const bool complete = scanSweep(from, to, step, sample, context);
+
+  bands[scanBand] = savedBand;
+  bands[savedBandIdx].currentFreq = savedFrequency;
+  selectBand(savedBandIdx, false);
+  muteOn(MUTE_MAIN, savedMute);
+  return complete;
 }
 
 // Seek mode. Pass true to toggle, false to return the current one
@@ -1094,6 +1182,17 @@ void doVolume(int16_t enc)
   if(enc) prefsRequestSave(SAVE_SETTINGS);
 }
 
+static void clickVolumeMenu(bool shortPress)
+{
+  if(shortPress)
+  {
+    dialVolume = !dialVolume;
+    prefsRequestSave(SAVE_SETTINGS);
+    statusShow(dialVolume ? "Dial: Volume" : "Dial: Frequency");
+  }
+  else currentCmd = CMD_VOLUME;
+}
+
 static void clickVolume(bool shortPress)
 {
   if(shortPress) muteOn(MUTE_MAIN, !muteOn(MUTE_MAIN)); else currentCmd = CMD_NONE;
@@ -1124,11 +1223,7 @@ static void clickScan(bool shortPress)
 {
   if(shortPress)
   {
-    // Clear stale parameters
-    clearStationInfo();
-    rssi = snr = 0;
-    drawScreen();
-    drawMessage("Scanning...");
+    showScanMessage();
     scanRun(currentFrequency, currentMode == FM ? 100000 : 10000);
   }
   else currentCmd = CMD_NONE;
@@ -1565,6 +1660,11 @@ void doFmStereo(int16_t enc)
   if(enc) prefsRequestSave(SAVE_SETTINGS);
 }
 
+static void doAmpClass()
+{
+  if(setAmpClassD(!ampClassD)) prefsRequestSave(SAVE_SETTINGS);
+}
+
 static void doAntennaCapacitor()
 {
   autoAntennaCapacitor = !autoAntennaCapacitor;
@@ -1836,17 +1936,27 @@ bool selectVfo(uint8_t index)
   return true;
 }
 
-bool setVfoFrequency(uint8_t index, uint32_t freq)
+bool applyFrequency(uint32_t freq)
 {
-  if(index > 1) return false;
+  if(!updateFrequency(freq, false)) return false;
+  clearStationInfo();
+  identifyFrequency(currentFrequency);
+  return true;
+}
+
+bool setVfoFrequency(uint8_t index, uint32_t freq, int8_t preferredMode)
+{
+  if(index > 1 || preferredMode < -1 || preferredMode >= getTotalModes()) return false;
   const VfoState previous = getVfo(index);
   VfoState vfo = previous;
-  const int band = findBand(freq, vfo.mode, vfo.band);
+  const int band = findBand(freq, vfo.mode, vfo.band, preferredMode);
   if(band < 0) return false;
   vfo.band = band;
-  if((vfo.mode == FM) != (bands[vfo.band].bandType == FM_BAND_TYPE))
-  {
+  if(preferredMode >= 0) vfo.mode = preferredMode;
+  else if((vfo.mode == FM) != (bands[vfo.band].bandType == FM_BAND_TYPE))
     vfo.mode = bands[vfo.band].defaultMode;
+  if(vfo.mode != previous.mode)
+  {
     vfo.stepIdx = defaultStepIdx[vfo.mode];
     vfo.bandwidthIdx = defaultBwIdx[vfo.mode];
   }
@@ -1863,11 +1973,9 @@ bool setVfoFrequency(uint8_t index, uint32_t freq)
     prefsRequestSave(SAVE_CUR_BAND);
     return true;
   }
-  if(vfo.band == bandIdx)
+  if(vfo.band == bandIdx && vfo.mode == currentMode)
   {
-    if(!updateFrequency(vfo.freq, false)) return false;
-    clearStationInfo();
-    identifyFrequency(currentFrequency);
+    if(!applyFrequency(vfo.freq)) return false;
     vfos[index] = captureVfo();
     prefsRequestSave(SAVE_CUR_BAND);
     return true;
@@ -2076,7 +2184,7 @@ static void clickMenu(int cmd, bool shortPress)
     case MENU_BAND:     currentCmd = CMD_BAND;      break;
     case MENU_SETTINGS: currentCmd = CMD_SETTINGS;  break;
     case MENU_SQUELCH:  currentCmd = CMD_SQUELCH;   break;
-    case MENU_VOLUME:   currentCmd = CMD_VOLUME;    break;
+    case MENU_VOLUME:   clickVolumeMenu(shortPress);break;
     case MENU_VFO:      clickVfo(shortPress);       break;
 
     case MENU_MEMORY:
@@ -2176,6 +2284,7 @@ static void clickSettings(int cmd, bool shortPress)
     case MENU_WIFIMODE:   currentCmd = CMD_WIFIMODE;   break;
     case MENU_FM_REGION:  currentCmd = CMD_FM_REGION; break;
     case MENU_FM_STEREO:  currentCmd = CMD_FM_STEREO; break;
+    case MENU_AMP_CLASS:  currentCmd = CMD_AMP_CLASS; break;
     case MENU_ANTCAP:     currentCmd = CMD_ANTCAP;    break;
     case MENU_DSP_PATCHES: currentCmd = CMD_DSP_PATCHES; break;
     case MENU_ABOUT:
@@ -2195,7 +2304,9 @@ static void clickSettings(int cmd, bool shortPress)
       break;
 
     case MENU_LOADEIBI:
+      WiFi.setSleep(false);
       eibiLoadSchedule();
+      WiFi.setSleep(true);
       break;
 
     case MENU_LOADSTN:
@@ -2233,6 +2344,7 @@ bool doSideBar(uint16_t cmd, int16_t enc, int16_t enca)
     case CMD_FM_REGION:  doFmRegion(scrollDirection * enc);break;
     case CMD_FM_STEREO:  doFmStereo(scrollDirection * enc);break;
     case CMD_ANTCAP:     doAntennaCapacitor();break;
+    case CMD_AMP_CLASS:  doAmpClass();break;
     case CMD_DSP_PATCHES: doDspPatches(scrollDirection * enc);break;
     case CMD_SETTINGS:   doSettings(scrollDirection * enc);break;
     case CMD_BRT:        doBrt(enca);break;
@@ -2370,14 +2482,14 @@ void selectBand(uint8_t idx, bool drawLoadingPatch)
 {
   // Silence clicks during reconfiguration using the configured hardware mute method.
   // https://github.com/esp32-si4732/ats-mini/discussions/103
-  muteOn(MUTE_TEMP, true, !audioClamp);
+  muteOn(MUTE_TEMP, true);
 
   // Set band and mode
   bandIdx = min(idx, LAST_ITEM(bands));
   currentMode = bands[bandIdx].bandMode;
 
   // Load the selected DSP patch as needed
-  loadDSPPatch(getCurrentBandwidth()->idx, drawLoadingPatch);
+  if(!loadDSPPatch(getCurrentBandwidth()->idx, drawLoadingPatch)) return;
 
   // Switch radio to the selected band
   useBand(&bands[bandIdx]);
@@ -2394,422 +2506,316 @@ void selectBand(uint8_t idx, bool drawLoadingPatch)
   // Set default digit position based on the current step
   resetFreqInputPos();
 
-  muteOn(MUTE_TEMP, false, !audioClamp);
+  muteOn(MUTE_TEMP, false);
 }
 
 //
 // Draw functions
 //
 
-static void drawCommon(const char *title, int x, int y, int sx, bool cursor = false)
+// Menu labels and formatted values are short ASCII strings. Keep the display
+// copy local so shared descriptions retain their original spelling.
+static const char *menuText(const char *text, char (&buffer)[32])
+{
+  if(!zoomMenu) return text;
+  if(strlcpy(buffer, text, sizeof(buffer)) >= sizeof(buffer)) return text;
+  for(char *c = buffer; *c; ++c)
+    if(*c >= 'a' && *c <= 'z') *c -= 'a' - 'A';
+  return buffer;
+}
+
+static void drawMenuText(const char *text, int x, int y, const lgfx::IFont *font = nullptr)
+{
+  char buffer[32];
+  spr.drawString(menuText(text, buffer), x, y, font);
+}
+
+static void drawZoomedOption(const char *text)
+{
+  if(!zoomMenu) return;
+  char buffer[32];
+  drawZoomedMenu(menuText(text, buffer));
+}
+
+static void drawCommon(const char *title, int x, int y, bool cursor = false)
 {
   spr.setTextDatum(MC_DATUM);
 
   spr.setTextColor(TH.menu_hdr);
-  spr.fillRoundRect(1+x, 1+y, 76+sx, 110, 4, TH.menu_bg);
-  spr.drawRoundRect(1+x, 1+y, 76+sx, 110, 4, TH.menu_border);
+  spr.fillRoundRect(x, 1+y, MENU_WIDTH, 110, 4, TH.menu_bg);
+  spr.drawRoundRect(x, 1+y, MENU_WIDTH, 110, 4, TH.menu_border);
 
-  spr.drawString(title, 40+x+(sx/2), 12+y, FONT_SMALL);
-  spr.drawLine(1+x, 23+y, 76+sx, 23+y, TH.menu_border);
+  drawMenuText(title, x + MENU_WIDTH / 2, 10+y, FONT_SMALL);
+  spr.drawLine(x, 19+y, x+MENU_WIDTH-1, 19+y, TH.menu_border);
 
   spr.setFont(FONT_DEFAULT);
   spr.setTextColor(TH.menu_item);
   if(cursor)
-    spr.fillRoundRect(6+x, 24+y+(2*16), 66+sx, 16, 2, TH.menu_hl_bg);
+    spr.fillRoundRect(x+1, 24+y+(2*16), MENU_WIDTH-2, 16, 2, TH.menu_hl_bg);
 }
 
-static void drawMenu(int x, int y, int sx)
+// Row zero is the highlighted item at the center of the list.
+static void drawMenuRow(const char *text, int x, int y, int row, const lgfx::IFont *font = FONT_SMALL)
 {
+  if(row == 0)
+  {
+    drawZoomedMenu(text);
+    spr.setTextColor(TH.menu_hl_text, TH.menu_hl_bg);
+  }
+  else spr.setTextColor(TH.menu_item);
+
   spr.setTextDatum(MC_DATUM);
+  spr.drawString(text, x + MENU_WIDTH / 2, y + 64 + row * 16, font);
+}
 
-  spr.fillRoundRect(1+x, 1+y, 76+sx, 110, 4, TH.menu_bg);
-  spr.drawRoundRect(1+x, 1+y, 76+sx, 110, 4, TH.menu_border);
-  spr.setTextColor(TH.menu_hdr);
+static void drawOptionRow(const char *option, int x, int y, int row)
+{
+  char buffer[32];
+  drawMenuRow(menuText(option, buffer), x, y, row);
+}
 
-  spr.drawString("Menu", 40+x+(sx/2), 12+y, FONT_SMALL);
-  spr.drawLine(1+x, 23+y, 76+sx, 23+y, TH.menu_border);
-
-  spr.setFont(FONT_DEFAULT);
-  spr.setTextColor(TH.menu_item);
-  spr.fillRoundRect(6+x, 24+y+(2*16), 66+sx, 16, 2, TH.menu_hl_bg);
+static void drawMenu(int x, int y)
+{
+  drawCommon("Menu", x, y, true);
 
   int count = ITEM_COUNT(menu);
   for(int i=-2 ; i<3 ; i++)
   {
-    if(i==0) {
-      drawZoomedMenu(menu[abs((menuIdx+count+i)%count)]);
-      spr.setTextColor(TH.menu_hl_text, TH.menu_hl_bg);
-    } else {
-      spr.setTextColor(TH.menu_item);
-    }
-    spr.setTextDatum(MC_DATUM);
-    spr.drawString(menu[abs((menuIdx+count+i)%count)], 40+x+(sx/2), 64+y+(i*16), FONT_SMALL);
+    drawOptionRow(menu[abs((menuIdx+count+i)%count)], x, y, i);
   }
 }
 
-static void drawSettings(int x, int y, int sx)
+static void drawSettings(int x, int y)
 {
-  spr.setTextDatum(MC_DATUM);
-
-  spr.fillRoundRect(1+x, 1+y, 76+sx, 110, 4, TH.menu_bg);
-  spr.drawRoundRect(1+x, 1+y, 76+sx, 110, 4, TH.menu_border);
-  spr.setTextColor(TH.menu_hdr);
-  spr.drawString("Settings", 40+x+(sx/2), 12+y, FONT_SMALL);
-  spr.drawLine(1+x, 23+y, 76+sx, 23+y, TH.menu_border);
-
-  spr.setFont(FONT_DEFAULT);
-  spr.setTextColor(TH.menu_item);
-  spr.fillRoundRect(6+x, 24+y+(2*16), 66+sx, 16, 2, TH.menu_hl_bg);
+  drawCommon("Settings", x, y, true);
 
   int count = visibleSettings();
   for(int i=-2 ; i<3 ; i++)
   {
-    if(i==0) {
-      drawZoomedMenu(settings[abs((settingsIdx+count+i)%count)]);
-      spr.setTextColor(TH.menu_hl_text, TH.menu_hl_bg);
-    } else {
-      spr.setTextColor(TH.menu_item);
-    }
-
-    spr.setTextDatum(MC_DATUM);
-    spr.drawString(settings[abs((settingsIdx+count+i)%count)], 40+x+(sx/2), 64+y+(i*16), FONT_SMALL);
+    drawOptionRow(settings[abs((settingsIdx+count+i)%count)], x, y, i);
   }
 }
 
-static void drawMode(int x, int y, int sx)
+static void drawMode(int x, int y)
 {
-  drawCommon(menu[MENU_MODE], x, y, sx, true);
+  drawCommon(menu[MENU_MODE], x, y, true);
 
   int count = ITEM_COUNT(bandModeDesc);
   for(int i=-2 ; i<3 ; i++)
   {
-    if(i==0) {
-      drawZoomedMenu(bandModeDesc[abs((currentMode+count+i)%count)]);
-      spr.setTextColor(TH.menu_hl_text, TH.menu_hl_bg);
-    } else {
-      spr.setTextColor(TH.menu_item);
-    }
-
-    spr.setTextDatum(MC_DATUM);
-    if((currentMode!=FM) || (i==0))
-     spr.drawString(bandModeDesc[abs((currentMode+count+i)%count)], 40+x+(sx/2), 64+y+(i*16), FONT_SMALL);
+    if(currentMode == FM && i != 0) continue;
+    drawOptionRow(bandModeDesc[abs((currentMode+count+i)%count)], x, y, i);
   }
 }
 
-static void drawStep(int x, int y, int sx)
+static void drawStep(int x, int y)
 {
   int count = getLastStep(currentMode) + 1;
   int idx   = bands[bandIdx].currentStepIdx + count;
 
-  drawCommon(menu[MENU_STEP], x, y, sx, true);
+  drawCommon(menu[MENU_STEP], x, y, true);
 
   for(int i=-2 ; i<3 ; i++)
   {
-    if(i==0) {
-      drawZoomedMenu(steps[currentMode][abs((idx+i)%count)].desc);
-      spr.setTextColor(TH.menu_hl_text, TH.menu_hl_bg);
-    } else {
-      spr.setTextColor(TH.menu_item);
-    }
-
-    spr.setTextDatum(MC_DATUM);
-    spr.drawString(steps[currentMode][abs((idx+i)%count)].desc, 40+x+(sx/2), 64+y+(i*16), FONT_SMALL);
+    drawOptionRow(steps[currentMode][abs((idx+i)%count)].desc, x, y, i);
   }
 }
 
-static void drawSeek(int x, int y, int sx)
+static void drawSeek(int x, int y)
 {
-  drawCommon(menu[MENU_SEEK], x, y, sx);
-  spr.fillArc(40+x+(sx/2), 66+y, 30, 27, 135, 270, TH.menu_param);
-  spr.fillTriangle(40+x+(sx/2)-5, 66+y-32, 40+x+(sx/2)+5, 66+y-27, 40+x+(sx/2)-5, 66+y-22, TH.menu_param);
-  spr.fillArc(40+x+(sx/2), 66+y, 30, 27, 315, 450, TH.menu_param);
-  spr.fillTriangle(40+x+(sx/2)+5, 66+y+32, 40+x+(sx/2)-5, 66+y+27, 40+x+(sx/2)+5, 66+y+22, TH.menu_param);
+  const int cx = x + MENU_WIDTH / 2;
+  drawCommon(menu[MENU_SEEK], x, y);
+  spr.fillArc(cx, 66+y, 30, 27, 135, 270, TH.menu_param);
+  spr.fillTriangle(cx - 5, 66+y-32, cx + 5, 66+y-27, cx - 5, 66+y-22, TH.menu_param);
+  spr.fillArc(cx, 66+y, 30, 27, 315, 450, TH.menu_param);
+  spr.fillTriangle(cx + 5, 66+y+32, cx - 5, 66+y+27, cx + 5, 66+y+22, TH.menu_param);
 
   if(seekMode()==SEEK_SCHEDULE)
   {
-    spr.drawCircle(40+x+(sx/2), 66+y, 10, TH.menu_param);
-    spr.drawLine(40+x+(sx/2), 66+y, 40+x+(sx/2), 66+y-7, TH.menu_param);
-    spr.drawLine(40+x+(sx/2), 66+y, 40+x+(sx/2)+4, 66+y+4, TH.menu_param);
+    spr.drawCircle(cx, 66+y, 10, TH.menu_param);
+    spr.drawLine(cx, 66+y, cx, 66+y-7, TH.menu_param);
+    spr.drawLine(cx, 66+y, cx + 4, 66+y+4, TH.menu_param);
   }
   else if(seekMode()==SEEK_AUTO)
   {
     spr.setTextDatum(MC_DATUM);
     spr.setTextColor(TH.menu_param);
-    spr.drawString("Auto", 40+x+(sx/2), 66+y, FONT_SMALL);
+    spr.drawString("Auto", x + MENU_WIDTH / 2, 66+y, FONT_SMALL);
   }
 }
 
-static void drawScan(int x, int y, int sx)
+static void drawScan(int x, int y)
 {
-  drawCommon(menu[MENU_SCAN], x, y, sx);
+  const int cx = x + MENU_WIDTH / 2;
+  drawCommon(menu[MENU_SCAN], x, y);
   spr.setTextDatum(MC_DATUM);
   spr.setTextColor(TH.scan_rssi);
-  spr.drawString("S", 40+x+(sx/2)-30, 66+y+30, FONT_SMALL);
+  drawMenuText("S", cx - 30, 66+y+30, FONT_SMALL);
   spr.setTextColor(TH.scan_snr);
-  spr.drawString("N", 40+x+(sx/2)+30, 66+y+30, FONT_SMALL);
+  drawMenuText("N", cx + 30, 66+y+30, FONT_SMALL);
 
-  spr.fillArc(40+x+(sx/2), 66+y, 30, 27, 135, 270, TH.menu_param);
-  spr.fillTriangle(40+x+(sx/2)-5, 66+y-32, 40+x+(sx/2)+5, 66+y-27, 40+x+(sx/2)-5, 66+y-22, TH.menu_param);
-  spr.fillArc(40+x+(sx/2), 66+y, 30, 27, 315, 450, TH.menu_param);
-  spr.fillTriangle(40+x+(sx/2)+5, 66+y+32, 40+x+(sx/2)-5, 66+y+27, 40+x+(sx/2)+5, 66+y+22, TH.menu_param);
+  spr.fillArc(cx, 66+y, 30, 27, 135, 270, TH.menu_param);
+  spr.fillTriangle(cx - 5, 66+y-32, cx + 5, 66+y-27, cx - 5, 66+y-22, TH.menu_param);
+  spr.fillArc(cx, 66+y, 30, 27, 315, 450, TH.menu_param);
+  spr.fillTriangle(cx + 5, 66+y+32, cx - 5, 66+y+27, cx + 5, 66+y+22, TH.menu_param);
 
-  spr.drawLine(40+x+(sx/2)-17, 66+y+5, 40+x+(sx/2)-4, 66+y+5, TH.menu_param);
-  spr.drawLine(40+x+(sx/2)-4, 66+y+5, 40+x+(sx/2), 66+y-16+5, TH.menu_param);
-  spr.drawLine(40+x+(sx/2), 66+y-16+5, 40+x+(sx/2)+4, 66+y+5, TH.menu_param);
-  spr.drawLine(40+x+(sx/2)+4, 66+y+5, 40+x+(sx/2)+17, 66+y+5, TH.menu_param);
+  spr.drawLine(cx - 17, 66+y+5, cx - 4, 66+y+5, TH.menu_param);
+  spr.drawLine(cx - 4, 66+y+5, cx, 66+y-16+5, TH.menu_param);
+  spr.drawLine(cx, 66+y-16+5, cx + 4, 66+y+5, TH.menu_param);
+  spr.drawLine(cx + 4, 66+y+5, cx + 17, 66+y+5, TH.menu_param);
 }
 
-static void drawBand(int x, int y, int sx)
+static void drawBand(int x, int y)
 {
-  drawCommon(menu[MENU_BAND], x, y, sx, true);
+  drawCommon(menu[MENU_BAND], x, y, true);
 
   int count = ITEM_COUNT(bands);
   for(int i=-2 ; i<3 ; i++)
   {
-    if(i==0) {
-      drawZoomedMenu(bands[abs((bandIdx+count+i)%count)].bandName);
-      spr.setTextColor(TH.menu_hl_text, TH.menu_hl_bg);
-    } else {
-      spr.setTextColor(TH.menu_item);
-    }
-
-    spr.setTextDatum(MC_DATUM);
-    spr.drawString(bands[abs((bandIdx+count+i)%count)].bandName, 40+x+(sx/2), 64+y+(i*16), FONT_SMALL);
+    drawOptionRow(bands[abs((bandIdx+count+i)%count)].bandName, x, y, i);
   }
 }
 
-static void drawBandwidth(int x, int y, int sx)
+static void drawBandwidth(int x, int y)
 {
   int count = getLastBandwidth(currentMode) + 1;
   int idx   = bands[bandIdx].bandwidthIdx + count;
 
-  drawCommon(menu[MENU_BW], x, y, sx, true);
+  drawCommon(menu[MENU_BW], x, y, true);
 
   for(int i=-2 ; i<3 ; i++)
   {
-    if(i==0) {
-      drawZoomedMenu(bandwidths[currentMode][abs((idx+i)%count)].desc);
-      spr.setTextColor(TH.menu_hl_text, TH.menu_hl_bg);
-    } else {
-      spr.setTextColor(TH.menu_item);
-    }
-
-    spr.setTextDatum(MC_DATUM);
-    spr.drawString(bandwidths[currentMode][abs((idx+i)%count)].desc, 40+x+(sx/2), 64+y+(i*16), FONT_SMALL);
+    drawOptionRow(bandwidths[currentMode][abs((idx+i)%count)].desc, x, y, i);
   }
 }
 
-static void drawSleepMode(int x, int y, int sx)
+static void drawSleepMode(int x, int y)
 {
-  drawCommon(settings[MENU_SLEEPMODE], x, y, sx, true);
+  drawCommon(settings[MENU_SLEEPMODE], x, y, true);
 
   int count = ITEM_COUNT(sleepModeDesc);
   for(int i=-2 ; i<3 ; i++)
   {
-    if(i==0) {
-      drawZoomedMenu(sleepModeDesc[abs((sleepModeIdx+count+i)%count)]);
-      spr.setTextColor(TH.menu_hl_text, TH.menu_hl_bg);
-    } else {
-      spr.setTextColor(TH.menu_item);
-    }
-
-    spr.setTextDatum(MC_DATUM);
-    spr.drawString(sleepModeDesc[abs((sleepModeIdx+count+i)%count)], 40+x+(sx/2), 64+y+(i*16), FONT_SMALL);
+    drawOptionRow(sleepModeDesc[abs((sleepModeIdx+count+i)%count)], x, y, i);
   }
 }
 
-static void drawUSBMode(int x, int y, int sx)
+static void drawUSBMode(int x, int y)
 {
-  drawCommon(settings[MENU_USBMODE], x, y, sx, true);
+  drawCommon(settings[MENU_USBMODE], x, y, true);
 
   int count = ITEM_COUNT(usbModeDesc);
   for(int i=-2 ; i<3 ; i++)
   {
-    if(i==0) {
-      drawZoomedMenu(usbModeDesc[abs((usbModeIdx+count+i)%count)]);
-      spr.setTextColor(TH.menu_hl_text, TH.menu_hl_bg);
-    } else {
-      spr.setTextColor(TH.menu_item);
-    }
-
     // Prevent repeats for short menus
     if (count < 5 && ((usbModeIdx+i) < 0 || (usbModeIdx+i) >= count)) {
       continue;
     }
 
-    spr.setTextDatum(MC_DATUM);
-    spr.drawString(usbModeDesc[abs((usbModeIdx+count+i)%count)], 40+x+(sx/2), 64+y+(i*16), FONT_SMALL);
+    drawOptionRow(usbModeDesc[abs((usbModeIdx+count+i)%count)], x, y, i);
   }
 }
 
-static void drawTCPMode(int x, int y, int sx)
+static void drawTCPMode(int x, int y)
 {
-  drawCommon(settings[MENU_TCPMODE], x, y, sx, true);
+  drawCommon(settings[MENU_TCPMODE], x, y, true);
 
   int count = ITEM_COUNT(tcpModeDesc);
   for(int i=0 ; i<count ; i++)
   {
-    if(i == tcpModeIdx)
-    {
-      drawZoomedMenu(tcpModeDesc[i]);
-      spr.setTextColor(TH.menu_hl_text, TH.menu_hl_bg);
-    }
-    else
-      spr.setTextColor(TH.menu_item);
-
-    spr.setTextDatum(MC_DATUM);
-    spr.drawString(tcpModeDesc[i], 40+x+(sx/2), 64+y+((i-tcpModeIdx)*16), FONT_SMALL);
+    drawOptionRow(tcpModeDesc[i], x, y, i - tcpModeIdx);
   }
 }
 
-static void drawBleMode(int x, int y, int sx)
+static void drawBleMode(int x, int y)
 {
-  drawCommon(settings[MENU_BLEMODE], x, y, sx, true);
+  drawCommon(settings[MENU_BLEMODE], x, y, true);
 
   int count = ITEM_COUNT(bleModeDesc);
   for(int i=-2 ; i<3 ; i++)
   {
-    if(i==0) {
-      drawZoomedMenu(bleModeDesc[abs((bleModeMenuIdx+count+i)%count)]);
-      spr.setTextColor(TH.menu_hl_text, TH.menu_hl_bg);
-    } else {
-      spr.setTextColor(TH.menu_item);
-    }
-
     // Prevent repeats for short menus
     if (count < 5 && ((bleModeMenuIdx+i) < 0 || (bleModeMenuIdx+i) >= count)) {
       continue;
     }
 
-    spr.setTextDatum(MC_DATUM);
-    spr.drawString(bleModeDesc[abs((bleModeMenuIdx+count+i)%count)], 40+x+(sx/2), 64+y+(i*16), FONT_SMALL);
+    drawOptionRow(bleModeDesc[abs((bleModeMenuIdx+count+i)%count)], x, y, i);
   }
 }
 
-static void drawUpdateFW(int x, int y, int sx)
+static void drawUpdateFW(int x, int y)
 {
-  drawCommon(settings[MENU_UPDATEFW], x, y, sx, true);
+  drawCommon(settings[MENU_UPDATEFW], x, y, true);
 
   for(int i=0 ; i<ITEM_COUNT(updateFwActions) ; i++)
   {
     // Only the rows that fit in the menu box, two above and two below
     if(abs(i - updateFwIdx) > 2) continue;
-
-    if(i == updateFwIdx)
-    {
-      drawZoomedMenu(i==2? "Channel" : updateFwLabel(i));
-      spr.setTextColor(TH.menu_hl_text, TH.menu_hl_bg);
-    }
-    else
-      spr.setTextColor(TH.menu_item);
-
-    spr.setTextDatum(MC_DATUM);
-    spr.drawString(updateFwLabel(i), 40+x+(sx/2), 64+y+((i-updateFwIdx)*16), FONT_SMALL);
+    drawOptionRow(updateFwLabel(i), x, y, i - updateFwIdx);
+    // The large box names the setting, its row shows the value
+    if(i == updateFwIdx && i == 2) drawZoomedOption("Channel");
   }
 }
 
-static void drawWiFiMode(int x, int y, int sx)
+static void drawWiFiMode(int x, int y)
 {
-  drawCommon(settings[MENU_WIFIMODE], x, y, sx, true);
+  drawCommon(settings[MENU_WIFIMODE], x, y, true);
 
   int count = ITEM_COUNT(wifiModeDesc);
   for(int i=-2 ; i<3 ; i++)
   {
-    if(i==0) {
-      drawZoomedMenu(wifiModeDesc[abs((wifiModeIdx+count+i)%count)]);
-      spr.setTextColor(TH.menu_hl_text, TH.menu_hl_bg);
-    } else {
-      spr.setTextColor(TH.menu_item);
-    }
-
-    spr.setTextDatum(MC_DATUM);
-    spr.drawString(wifiModeDesc[abs((wifiModeIdx+count+i)%count)], 40+x+(sx/2), 64+y+(i*16), FONT_SMALL);
+    drawOptionRow(wifiModeDesc[abs((wifiModeIdx+count+i)%count)], x, y, i);
   }
 }
 
-static void drawTheme(int x, int y, int sx)
+static void drawTheme(int x, int y)
 {
-  drawCommon(settings[MENU_THEME], x, y, sx, true);
+  drawCommon(settings[MENU_THEME], x, y, true);
 
   int count = getTotalThemes();
   for(int i=-2 ; i<3 ; i++)
   {
-    if(i==0) {
-      drawZoomedMenu(themeName(abs((themeIdx+count+i)%count)));
-      spr.setTextColor(TH.menu_hl_text, TH.menu_hl_bg);
-    } else {
-      spr.setTextColor(TH.menu_item);
-    }
-
-    spr.setTextDatum(MC_DATUM);
-    spr.drawString(themeName(abs((themeIdx+count+i)%count)), 40+x+(sx/2), 64+y+(i*16), FONT_SMALL);
+    drawOptionRow(themeName(abs((themeIdx+count+i)%count)), x, y, i);
   }
 }
 
-static void drawUILayout(int x, int y, int sx)
+static void drawUILayout(int x, int y)
 {
-  drawCommon(settings[MENU_UI], x, y, sx, true);
+  drawCommon(settings[MENU_UI], x, y, true);
 
   int count = ITEM_COUNT(uiLayoutDesc);
   for(int i=-2 ; i<3 ; i++)
   {
-    if(i==0) {
-      drawZoomedMenu(uiLayoutDesc[abs((uiLayoutIdx+count+i)%count)]);
-      spr.setTextColor(TH.menu_hl_text, TH.menu_hl_bg);
-    } else {
-      spr.setTextColor(TH.menu_item);
-    }
-
     // Prevent repeats for short menus
     if (count < 5 && ((uiLayoutIdx+i) < 0 || (uiLayoutIdx+i) >= count)) {
       continue;
     }
 
-    spr.setTextDatum(MC_DATUM);
-    spr.drawString(uiLayoutDesc[abs((uiLayoutIdx+count+i)%count)], 40+x+(sx/2), 64+y+(i*16), FONT_SMALL);
+    drawOptionRow(uiLayoutDesc[abs((uiLayoutIdx+count+i)%count)], x, y, i);
   }
 }
 
-static void drawRDSMode(int x, int y, int sx)
+static void drawRDSMode(int x, int y)
 {
-  drawCommon(settings[MENU_RDS], x, y, sx, true);
+  drawCommon(settings[MENU_RDS], x, y, true);
 
   int count = ITEM_COUNT(rdsMode);
   for(int i=-2 ; i<3 ; i++)
   {
-    if(i==0) {
-      drawZoomedMenu(rdsMode[abs((rdsModeIdx+count+i)%count)].desc);
-      spr.setTextColor(TH.menu_hl_text, TH.menu_hl_bg);
-    } else {
-      spr.setTextColor(TH.menu_item);
-    }
-
-    spr.setTextDatum(MC_DATUM);
-    spr.drawString(rdsMode[abs((rdsModeIdx+count+i)%count)].desc, 40+x+(sx/2), 64+y+(i*16), FONT_SMALL);
+    drawOptionRow(rdsMode[abs((rdsModeIdx+count+i)%count)].desc, x, y, i);
   }
 }
 
-static void drawUTCOffset(int x, int y, int sx)
+static void drawUTCOffset(int x, int y)
 {
-  drawCommon(settings[MENU_UTCOFFSET], x, y, sx, true);
+  drawCommon(settings[MENU_UTCOFFSET], x, y, true);
 
   int count = ITEM_COUNT(utcOffsets);
   uint8_t idx = utcOffsetIdx;
 
   for(int i=-2 ; i<3 ; i++)
   {
-    if(i==0)
-    {
-      drawZoomedMenu(utcOffsets[abs((idx+count+i)%count)].desc);
-      spr.setTextColor(TH.menu_hl_text, TH.menu_hl_bg);
-    }
-    else
-    {
-      spr.setTextColor(TH.menu_item);
-    }
-
-    spr.setTextDatum(MC_DATUM);
-    spr.drawString(utcOffsets[abs((idx+count+i)%count)].desc, 40+x+(sx/2), 64+y+(i*16), FONT_SMALL);
+    drawOptionRow(utcOffsets[abs((idx+count+i)%count)].desc, x, y, i);
   }
 }
 
@@ -2827,10 +2833,10 @@ static void drawDateTimeHighlight(const char *text, uint8_t start, uint8_t lengt
   spr.fillRoundRect(valueX - 1, y - 8, valueWidth + 2, 16, 2, TH.menu_hl_bg);
   spr.setTextDatum(ML_DATUM);
   spr.setTextColor(TH.menu_hl_text, TH.menu_hl_bg);
-  spr.drawString(value, valueX, y, FONT_SMALL);
+  drawMenuText(value, valueX, y, FONT_SMALL);
 }
 
-static void drawDateTime(int x, int y, int sx)
+static void drawDateTime(int x, int y)
 {
   static const uint8_t starts[] = { 0, 5, 8, 0, 3, 6 };
   static const uint8_t lengths[] = { 4, 2, 2, 2, 2, 2 };
@@ -2842,15 +2848,15 @@ static void drawDateTime(int x, int y, int sx)
   snprintf(time, sizeof(time), "%02u:%02u:%02u",
     (unsigned)dateTimeHour, (unsigned)dateTimeMinute, (unsigned)dateTimeSecond);
 
-  drawCommon(settings[MENU_DATETIME], x, y, sx);
-  drawZoomedMenu(settings[MENU_DATETIME]);
+  drawCommon(settings[MENU_DATETIME], x, y);
+  drawZoomedOption(settings[MENU_DATETIME]);
 
-  int center = 40 + x + sx / 2;
+  int center = x + MENU_WIDTH / 2;
   spr.setTextDatum(MC_DATUM);
   spr.setTextColor(TH.menu_item);
-  spr.drawString(date, center, 41 + y, FONT_SMALL);
-  spr.drawString(time, center, 64 + y, FONT_SMALL);
-  spr.drawString("(UTC)", center, 91 + y, FONT_SMALL);
+  drawMenuText(date, center, 41 + y, FONT_SMALL);
+  drawMenuText(time, center, 64 + y, FONT_SMALL);
+  drawMenuText("(UTC)", center, 91 + y, FONT_SMALL);
 
   drawDateTimeHighlight(
     dateTimeField <= DATETIME_DAY ? date : time,
@@ -2859,11 +2865,11 @@ static void drawDateTime(int x, int y, int sx)
   );
 }
 
-static void drawMemory(int x, int y, int sx)
+static void drawMemory(int x, int y)
 {
   char label_memory[16];
   sprintf(label_memory, "%s %2.2d", menu[MENU_MEMORY], memoryIdx + 1);
-  drawCommon(label_memory, x, y, sx, true);
+  drawCommon(label_memory, x, y, true);
 
   int count = getTotalMemories();
   for(int i=-2 ; i<3 ; i++)
@@ -2882,40 +2888,35 @@ static void drawMemory(int x, int y, int sx)
     else
       sprintf(buf, "%5lu %s", memory.freq / 1000, bandModeDesc[memory.mode]);
 
-    if(i==0) {
-      drawZoomedMenu(text);
-      spr.setTextColor(TH.menu_hl_text, TH.menu_hl_bg);
-    } else {
-      spr.setTextColor(TH.menu_item);
-    }
-
-    spr.setTextDatum(MC_DATUM);
-    spr.drawString(text, 40+x+(sx/2), 64+y+(i*16), FONT_SMALL);
+    const auto font = spr.textWidth(text, FONT_SMALL) > MENU_WIDTH - 2 ? FONT_DEFAULT : FONT_SMALL;
+    drawMenuRow(text, x, y, i, font);
   }
 }
 
-static void drawVolume(int x, int y, int sx)
+static void drawVolume(int x, int y)
 {
-  drawCommon(menu[MENU_VOLUME], x, y, sx);
-  drawZoomedMenu(menu[MENU_VOLUME]);
+  const int cx = x + MENU_WIDTH / 2;
+  drawCommon(menu[MENU_VOLUME], x, y);
+  drawZoomedOption(menu[MENU_VOLUME]);
   spr.setTextDatum(MC_DATUM);
 
   spr.setTextColor(TH.menu_param);
-  spr.drawNumber(volume, 40+x+(sx/2), 66+y, FONT_DIGITS);
+  spr.drawNumber(volume, cx, 66+y, FONT_DIGITS);
 
   if(muteOn(MUTE_MAIN))
   {
     for(int i=-3; i<4; i++)
     {
-      spr.drawLine(40+x+(sx/2) + 30 + i, 66 + y - 30 + i, 40+x+(sx/2) - 30 + i, 66 + y + 30 + i, TH.menu_param);
+      spr.drawLine(cx + 30 + i, 66 + y - 30 + i, cx - 30 + i, 66 + y + 30 + i, TH.menu_param);
     }
   }
 }
 
-static void drawAgc(int x, int y, int sx)
+static void drawAgc(int x, int y)
 {
-  drawCommon(menu[MENU_AGC_ATT], x, y, sx);
-  drawZoomedMenu(menu[MENU_AGC_ATT]);
+  const int cx = x + MENU_WIDTH / 2;
+  drawCommon(menu[MENU_AGC_ATT], x, y);
+  drawZoomedOption(menu[MENU_AGC_ATT]);
   spr.setTextDatum(MC_DATUM);
   spr.setTextColor(TH.menu_param);
 
@@ -2924,287 +2925,260 @@ static void drawAgc(int x, int y, int sx)
   if(!agcNdx && !agcIdx)
   {
     spr.setFont(&lgfx::fonts::Orbitron_Light_24);
-    spr.drawString("AGC", 40+x+(sx/2), 48+y);
-    spr.drawString("On", 40+x+(sx/2), 72+y);
+    drawMenuText("AGC", cx, 48+y);
+    drawMenuText("On", cx, 72+y);
     spr.setFont(FONT_DEFAULT);
   }
   else
   {
     char text[16];
     sprintf(text, "%2.2d", agcNdx);
-    spr.drawString(text, 40+x+(sx/2), 60+y, FONT_DIGITS);
+    drawMenuText(text, cx, 60+y, FONT_DIGITS);
   }
 }
 
-static void drawSquelch(int x, int y, int sx)
+static void drawSquelch(int x, int y)
 {
-  drawCommon(menu[MENU_SQUELCH], x, y, sx);
-  drawZoomedMenu(menu[MENU_SQUELCH]);
+  const int cx = x + MENU_WIDTH / 2;
+  drawCommon(menu[MENU_SQUELCH], x, y);
+  drawZoomedOption(menu[MENU_SQUELCH]);
   spr.setTextDatum(MC_DATUM);
 
   uint8_t squelchValue = currentSquelch[currentMode] & 0x7f;
   bool squelchParam = currentSquelch[currentMode] & 0x80;
   if(squelchValue)
   {
-    spr.drawNumber(squelchValue, 40+x+(sx/2), 60+y, FONT_LARGE);
-    spr.drawString(squelchParam? "dB":"dBuV", 40+x+(sx/2), 90+y, FONT_LARGE);
+    spr.drawNumber(squelchValue, cx, 60+y, FONT_LARGE);
+    drawMenuText(squelchParam? "dB":"dBuV", cx, 90+y, FONT_LARGE);
   }
   else
   {
-    spr.drawString("Off", 40+x+(sx/2), 60+y, FONT_LARGE);
-    spr.drawString(squelchParam? "(snr)":"(rssi)", 40+x+(sx/2), 90+y, FONT_LARGE);
+    drawMenuText("Off", cx, 60+y, FONT_LARGE);
+    drawMenuText(squelchParam? "(snr)":"(rssi)", cx, 90+y, FONT_LARGE);
   }
 }
 
-static void drawSoftMuteMaxAtt(int x, int y, int sx)
+static void drawSoftMuteMaxAtt(int x, int y)
 {
-  drawCommon(menu[MENU_SOFTMUTE], x, y, sx);
-  drawZoomedMenu(menu[MENU_SOFTMUTE]);
+  const int cx = x + MENU_WIDTH / 2;
+  drawCommon(menu[MENU_SOFTMUTE], x, y);
+  drawZoomedOption(menu[MENU_SOFTMUTE]);
   spr.setTextDatum(MC_DATUM);
 
   spr.setTextColor(TH.menu_param);
-  spr.drawString("Max Attn", 40+x+(sx/2), 32+y, FONT_SMALL);
-  spr.drawNumber(softMuteMaxAttIdx, 40+x+(sx/2), 60+y, FONT_LARGE);
-  spr.drawString("dB", 40+x+(sx/2), 90+y, FONT_LARGE);
+  drawMenuText("Max Attn", cx, 32+y, FONT_SMALL);
+  spr.drawNumber(softMuteMaxAttIdx, cx, 60+y, FONT_LARGE);
+  drawMenuText("dB", cx, 90+y, FONT_LARGE);
 }
 
-static void drawCal(int x, int y, int sx)
+static void drawCal(int x, int y)
 {
-  drawCommon(settings[MENU_CALIBRATION], x, y, sx);
-  drawZoomedMenu(settings[MENU_CALIBRATION]);
+  const int cx = x + MENU_WIDTH / 2;
+  drawCommon(settings[MENU_CALIBRATION], x, y);
+  drawZoomedOption(settings[MENU_CALIBRATION]);
   spr.setTextDatum(MC_DATUM);
 
   spr.setTextColor(TH.menu_param);
   if (currentMode == USB)
   {
-    spr.drawString("USB", 40+x+(sx/2), 35+y, FONT_SMALL);
-    spr.drawNumber(getCurrentBand()->usbCal, 40+x+(sx/2), 65+y, FONT_LARGE);
+    drawMenuText("USB", cx, 35+y, FONT_SMALL);
+    spr.drawNumber(getCurrentBand()->usbCal, cx, 65+y, FONT_LARGE);
   }
   else if (currentMode == LSB)
   {
-    spr.drawString("LSB", 40+x+(sx/2), 35+y, FONT_SMALL);
-    spr.drawNumber(getCurrentBand()->lsbCal, 40+x+(sx/2), 65+y, FONT_LARGE);
+    drawMenuText("LSB", cx, 35+y, FONT_SMALL);
+    spr.drawNumber(getCurrentBand()->lsbCal, cx, 65+y, FONT_LARGE);
   }
   else
-    spr.drawNumber(0, 40+x+(sx/2), 65+y, FONT_LARGE);  // Display zero or nothing for other modes
+    spr.drawNumber(0, cx, 65+y, FONT_LARGE);  // Display zero or nothing for other modes
 
-  spr.drawString("Hz", 40+x+(sx/2), 95+y, FONT_LARGE);
+  drawMenuText("Hz", cx, 95+y, FONT_LARGE);
 }
 
-static void drawAvc(int x, int y, int sx)
+static void drawAvc(int x, int y)
 {
-  drawCommon(menu[MENU_AVC], x, y, sx);
-  drawZoomedMenu(menu[MENU_AVC]);
+  const int cx = x + MENU_WIDTH / 2;
+  drawCommon(menu[MENU_AVC], x, y);
+  drawZoomedOption(menu[MENU_AVC]);
   spr.setTextDatum(MC_DATUM);
 
   spr.setTextColor(TH.menu_param);
   if(isSSB() && ssbAvcHold)
   {
-    spr.drawString("Hold", 40+x+(sx/2), 60+y, FONT_LARGE);
+    drawMenuText("Hold", cx, 60+y, FONT_LARGE);
     return;
   }
-  spr.drawString("Max Gain", 40+x+(sx/2), 32+y, FONT_SMALL);
+  drawMenuText("Max Gain", cx, 32+y, FONT_SMALL);
 
   // Only show AVC for AM and SSB modes
   if(currentMode!=FM)
   {
     int currentAvc = isSSB()? SsbAvcIdx : AmAvcIdx;
-    spr.drawNumber(currentAvc, 40+x+(sx/2), 60+y, FONT_LARGE);
-    spr.drawString("dB", 40+x+(sx/2), 90+y, FONT_LARGE);
+    spr.drawNumber(currentAvc, cx, 60+y, FONT_LARGE);
+    drawMenuText("dB", cx, 90+y, FONT_LARGE);
   }
 }
 
-static void drawFmRegion(int x, int y, int sx)
+static void drawFmRegion(int x, int y)
 {
-  drawCommon(settings[MENU_FM_REGION], x, y, sx, true);
+  drawCommon(settings[MENU_FM_REGION], x, y, true);
 
   int count = ITEM_COUNT(fmRegions);
   for(int i=-2 ; i<3 ; i++)
   {
-    if(i==0) {
-      drawZoomedMenu(fmRegions[abs((FmRegionIdx+count+i)%count)].desc);
-      spr.setTextColor(TH.menu_hl_text, TH.menu_hl_bg);
-    } else {
-      spr.setTextColor(TH.menu_item);
-    }
-
     // Prevent repeats for short menus
     if (count < 5 && ((FmRegionIdx+i) < 0 || (FmRegionIdx+i) >= count)) {
       continue;
     }
 
-    spr.setTextDatum(MC_DATUM);
-    spr.drawString(fmRegions[abs((FmRegionIdx+count+i)%count)].desc, 40+x+(sx/2), 64+y+(i*16), FONT_SMALL);
+    drawOptionRow(fmRegions[abs((FmRegionIdx+count+i)%count)].desc, x, y, i);
   }
 }
 
-static void drawFmStereo(int x, int y, int sx)
+static void drawFmStereo(int x, int y)
 {
-  drawCommon(settings[MENU_FM_STEREO], x, y, sx, true);
+  drawCommon(settings[MENU_FM_STEREO], x, y, true);
 
   int count = ITEM_COUNT(fmStereoDesc);
   for(int i=-2 ; i<3 ; i++)
   {
-    if(i==0) {
-      drawZoomedMenu(fmStereoDesc[abs((fmStereoIdx+count+i)%count)]);
-      spr.setTextColor(TH.menu_hl_text, TH.menu_hl_bg);
-    } else {
-      spr.setTextColor(TH.menu_item);
-    }
-
     // Prevent repeats for short menus
     if (count < 5 && ((fmStereoIdx+i) < 0 || (fmStereoIdx+i) >= count)) {
       continue;
     }
 
-    spr.setTextDatum(MC_DATUM);
-    spr.drawString(fmStereoDesc[abs((fmStereoIdx+count+i)%count)], 40+x+(sx/2), 64+y+(i*16), FONT_SMALL);
+    drawOptionRow(fmStereoDesc[abs((fmStereoIdx+count+i)%count)], x, y, i);
   }
 }
 
-static void drawDspPatches(int x, int y, int sx)
+static void drawAmpClass(int x, int y)
 {
-  drawCommon(settings[MENU_DSP_PATCHES], x, y, sx, true);
+  drawCommon(settings[MENU_AMP_CLASS], x, y, true);
+  if(!ampClassFixedD) drawOptionRow("AB", x, y, ampClassD ? -1 : 0);
+  drawOptionRow("D", x, y, ampClassD ? 0 : 1);
+}
+
+static void drawDspPatches(int x, int y)
+{
+  drawCommon(settings[MENU_DSP_PATCHES], x, y, true);
   uint8_t slots[PATCH_SET_COUNT + 1], selected;
   uint8_t count = dspPatchSlots(slots, selected);
   for(int i = -2; i < 3; i++)
   {
     int item = selected + i;
     if(item < 0 || item >= count) continue;
-    uint8_t slot = slots[item];
-    if(i == 0)
-    {
-      drawZoomedMenu(patchSetNames[slot]);
-      spr.setTextColor(TH.menu_hl_text, TH.menu_hl_bg);
-    }
-    else spr.setTextColor(TH.menu_item);
-    spr.setTextDatum(MC_DATUM);
-    spr.drawString(patchSetNames[slot], 40+x+(sx/2), 64+y+(i*16), FONT_SMALL);
+    drawOptionRow(patchSetNames[slots[item]], x, y, i);
   }
 }
 
-static void drawBrt(int x, int y, int sx)
+static void drawBrt(int x, int y)
 {
-  drawCommon(settings[MENU_BRIGHTNESS], x, y, sx);
-  drawZoomedMenu(settings[MENU_BRIGHTNESS]);
+  drawCommon(settings[MENU_BRIGHTNESS], x, y);
+  drawZoomedOption(settings[MENU_BRIGHTNESS]);
   spr.setTextDatum(MC_DATUM);
 
   spr.setTextColor(TH.menu_param);
-  spr.drawNumber(currentBrt, 40+x+(sx/2), 60+y, FONT_LARGE);
+  spr.drawNumber(currentBrt, x + MENU_WIDTH / 2, 60+y, FONT_LARGE);
 }
 
-static void drawOffTimer(int x, int y, int sx)
+static void drawOffTimer(int x, int y)
 {
-  drawCommon(settings[MENU_OFFTIMER], x, y, sx);
-  drawZoomedMenu(settings[MENU_OFFTIMER]);
+  const int cx = x + MENU_WIDTH / 2;
+  drawCommon(settings[MENU_OFFTIMER], x, y);
+  drawZoomedOption(settings[MENU_OFFTIMER]);
   spr.setTextDatum(MC_DATUM);
   spr.setTextColor(TH.menu_param);
   uint16_t minutes = offTimerMinutes;
   char text[16];
   if(minutes) snprintf(text, sizeof(text), "%u", minutes);
   else strlcpy(text, "Off", sizeof(text));
-  spr.drawString(text, 40+x+(sx/2), 60+y, FONT_LARGE);
-  if(minutes) spr.drawString("min", 40+x+(sx/2), 88+y, FONT_SMALL);
+  drawMenuText(text, cx, 60+y, FONT_LARGE);
+  if(minutes) drawMenuText("min", cx, 88+y, FONT_SMALL);
 }
 
-static void drawSleep(int x, int y, int sx)
+static void drawSleep(int x, int y)
 {
-  drawCommon(settings[MENU_SLEEP], x, y, sx);
-  drawZoomedMenu(settings[MENU_SLEEP]);
+  const int cx = x + MENU_WIDTH / 2;
+  drawCommon(settings[MENU_SLEEP], x, y);
+  drawZoomedOption(settings[MENU_SLEEP]);
   spr.setTextDatum(MC_DATUM);
 
   spr.setTextColor(TH.menu_param);
   if(currentSleep)
   {
-    spr.drawNumber(currentSleep, 40+x+(sx/2), 60+y, FONT_LARGE);
-    spr.drawString("sec", 40+x+(sx/2), 88+y, FONT_SMALL);
+    spr.drawNumber(currentSleep, cx, 60+y, FONT_LARGE);
+    drawMenuText("sec", cx, 88+y, FONT_SMALL);
   }
   else
-    spr.drawString("Off", 40+x+(sx/2), 60+y, FONT_LARGE);
+    drawMenuText("Off", cx, 60+y, FONT_LARGE);
 }
 
-static void drawZoom(int x, int y, int sx)
+static void drawToggle(const char *title, bool enabled, int x, int y)
 {
-  drawCommon(settings[MENU_ZOOM], x, y, sx);
-  drawZoomedMenu(settings[MENU_ZOOM]);
+  drawCommon(title, x, y);
+  drawZoomedOption(title);
   spr.setTextDatum(MC_DATUM);
 
   spr.setTextColor(TH.menu_param);
-  spr.drawString(zoomMenu ? "On" : "Off", 40+x+(sx/2), 60+y, FONT_LARGE);
+  drawMenuText(enabled ? "On" : "Off", x + MENU_WIDTH / 2, 60+y, FONT_LARGE);
 }
 
-static void drawAntennaCapacitor(int x, int y, int sx)
+static void drawScrollDir(int x, int y)
 {
-  drawCommon(settings[MENU_ANTCAP], x, y, sx);
-  drawZoomedMenu(settings[MENU_ANTCAP]);
-  spr.setTextDatum(MC_DATUM);
+  const int cx = x + MENU_WIDTH / 2;
+  drawCommon(settings[MENU_SCROLL], x, y);
+  drawZoomedOption(settings[MENU_SCROLL]);
 
-  spr.setTextColor(TH.menu_param);
-  spr.drawString(autoAntennaCapacitor ? "On" : "Off", 40+x+(sx/2), 60+y, FONT_LARGE);
-}
-
-static void drawEncoderAcceleration(int x, int y, int sx)
-{
-  drawCommon(settings[MENU_ENC_ACCEL], x, y, sx);
-  drawZoomedMenu(settings[MENU_ENC_ACCEL]);
-  spr.setTextDatum(MC_DATUM);
-
-  spr.setTextColor(TH.menu_param);
-  spr.drawString(encoderAcceleration ? "On" : "Off", 40+x+(sx/2), 60+y, FONT_LARGE);
-}
-
-static void drawScrollDir(int x, int y, int sx)
-{
-  drawCommon(settings[MENU_SCROLL], x, y, sx);
-  drawZoomedMenu(settings[MENU_SCROLL]);
-
-  spr.fillRect(37+x+(sx/2), 45+y, 5, 40, TH.menu_param);
+  spr.fillRect(cx - 2, 45+y, 5, 40, TH.menu_param);
   if(scrollDirection>0)
-    spr.fillTriangle(39+x+(sx/2)-5, 45+y, 39+x+(sx/2)+5, 45+y, 39+x+(sx/2), 45+y-5, TH.menu_param);
+    spr.fillTriangle(cx - 5, 45+y, cx + 5, 45+y, cx, 45+y-5, TH.menu_param);
   else
-    spr.fillTriangle(39+x+(sx/2)-5, 85+y, 39+x+(sx/2)+5, 85+y, 39+x+(sx/2), 85+y+5, TH.menu_param);
+    spr.fillTriangle(cx - 5, 85+y, cx + 5, 85+y, cx, 85+y+5, TH.menu_param);
 }
 
-static void drawInfo(int x, int y, int sx)
+static void drawInfo(int x, int y)
 {
+  const int labelX = x + 6;
+  const int valueX = labelX + 42;
   char text[16];
 
   // Info box
   spr.setTextDatum(ML_DATUM);
   spr.setTextColor(TH.box_text);
-  spr.fillRoundRect(1+x, 1+y, 76+sx, 110, 4, TH.box_bg);
-  spr.drawRoundRect(1+x, 1+y, 76+sx, 110, 4, TH.box_border);
+  spr.fillRoundRect(x, 1+y, MENU_WIDTH, 110, 4, TH.box_bg);
+  spr.drawRoundRect(x, 1+y, MENU_WIDTH, 110, 4, TH.box_border);
 
-  spr.drawString("Step:", 6+x, 64+y+(-3*16), FONT_SMALL);
-  spr.drawString(getCurrentStep()->desc, 48+x, 64+y+(-3*16), FONT_SMALL);
+  drawMenuText("Step:", labelX, 64+y+(-3*16), FONT_SMALL);
+  drawMenuText(getCurrentStep()->desc, valueX, 64+y+(-3*16), FONT_SMALL);
 
-  spr.drawString("BW:", 6+x, 64+y+(-2*16), FONT_SMALL);
-  spr.drawString(getCurrentBandwidth()->desc, 48+x, 64+y+(-2*16), FONT_SMALL);
+  drawMenuText("BW:", labelX, 64+y+(-2*16), FONT_SMALL);
+  drawMenuText(getCurrentBandwidth()->desc, valueX, 64+y+(-2*16), FONT_SMALL);
 
   if(!agcNdx && !agcIdx)
   {
-    spr.drawString("AGC:", 6+x, 64+y+(-1*16), FONT_SMALL);
-    spr.drawString("On", 48+x, 64+y+(-1*16), FONT_SMALL);
+    drawMenuText("AGC:", labelX, 64+y+(-1*16), FONT_SMALL);
+    drawMenuText("On", valueX, 64+y+(-1*16), FONT_SMALL);
   }
   else
   {
     sprintf(text, "%2.2d", agcNdx);
-    spr.drawString("Att:", 6+x, 64+y+(-1*16), FONT_SMALL);
-    spr.drawString(text, 48+x, 64+y+(-1*16), FONT_SMALL);
+    drawMenuText("Att:", labelX, 64+y+(-1*16), FONT_SMALL);
+    drawMenuText(text, valueX, 64+y+(-1*16), FONT_SMALL);
   }
 
-  spr.drawString("Vol:", 6+x, 64+y+(0*16), FONT_SMALL);
+  if(currentCmd == CMD_NONE && dialVolume) spr.setTextColor(TH.box_bg, TH.box_text);
+  drawMenuText("Vol:", labelX, 64+y+(0*16), FONT_SMALL);
   if(muteOn(MUTE_MAIN) || muteOn(MUTE_SQUELCH))
   {
     spr.setTextColor(TH.box_off_text, TH.box_off_bg);
-    sprintf(text, muteOn(MUTE_MAIN) ? "Muted" : "%d/sq", volume);
-    spr.drawString(text, 48+x, 64+y+(0*16), FONT_SMALL);
+    sprintf(text, muteOn(MUTE_MAIN) ? "mute" : "%d/sq", volume);
+    drawMenuText(text, valueX, 64+y+(0*16), FONT_SMALL);
     spr.setTextColor(TH.box_text);
   }
   else
   {
     spr.setTextColor(TH.box_text);
-    spr.drawNumber(volume, 48+x, 64+y+(0*16), FONT_SMALL);
+    spr.drawNumber(volume, valueX, 64+y+(0*16), FONT_SMALL);
   }
 
   // Draw RDS PI code, if present
@@ -3212,12 +3186,12 @@ static void drawInfo(int x, int y, int sx)
   if(piCode && currentMode == FM)
   {
     sprintf(text, "%04X", piCode);
-    spr.drawString("PI:", 6+x, 64+y + (1*16), FONT_SMALL);
-    spr.drawString(text, 48+x, 64+y + (1*16), FONT_SMALL);
+    drawMenuText("PI:", labelX, 64+y + (1*16), FONT_SMALL);
+    drawMenuText(text, valueX, 64+y + (1*16), FONT_SMALL);
   }
   else
   {
-    spr.drawString("AVC:", 6+x, 64+y + (1*16), FONT_SMALL);
+    drawMenuText("AVC:", labelX, 64+y + (1*16), FONT_SMALL);
 
     if(currentMode==FM)
       sprintf(text, "n/a");
@@ -3228,7 +3202,7 @@ static void drawInfo(int x, int y, int sx)
     else
       sprintf(text, "%2.2ddB", AmAvcIdx);
 
-    spr.drawString(text, 48+x, 64+y + (1*16), FONT_SMALL);
+    drawMenuText(text, valueX, 64+y + (1*16), FONT_SMALL);
   }
 
   // Alternate the Off Timer countdown with the current date and time.
@@ -3237,8 +3211,8 @@ static void drawInfo(int x, int y, int sx)
   if(minutes && (!clock || millis() / BACKGROUND_REFRESH_TIME % 2))
   {
     snprintf(text, sizeof(text), "%02u:%02u", minutes / 60, minutes % 60);
-    spr.drawString("Zzz:", 6+x, 64+y+(2*16), FONT_SMALL);
-    spr.drawString(text, 48+x, 64+y+(2*16), FONT_SMALL);
+    drawMenuText("Zzz:", labelX, 64+y+(2*16), FONT_SMALL);
+    drawMenuText(text, valueX, 64+y+(2*16), FONT_SMALL);
   }
   else if(clock)
   {
@@ -3254,8 +3228,8 @@ static void drawInfo(int x, int y, int sx)
       label = date;
     }
 
-    spr.drawString(label, 6+x, 64+y+(2*16), FONT_SMALL);
-    spr.drawString(clock, 48+x, 64+y+(2*16), FONT_SMALL);
+    drawMenuText(label, labelX, 64+y+(2*16), FONT_SMALL);
+    drawMenuText(clock, valueX, 64+y+(2*16), FONT_SMALL);
   }
 }
 
@@ -3266,9 +3240,9 @@ static void drawInfo(int x, int y, int sx)
 // Lists whose first item is "Back", drawn without wrapping around
 //
 static void drawList(const char *title, int count, int idx, void (*label)(int, char *, size_t),
-                     int x, int y, int sx, const char *empty = nullptr)
+                     int x, int y, const char *empty = nullptr)
 {
-  drawCommon(title, x, y, sx, true);
+  drawCommon(title, x, y, true);
 
   for(int i=-2 ; i<3 ; i++)
   {
@@ -3287,14 +3261,14 @@ static void drawList(const char *title, int count, int idx, void (*label)(int, c
     else spr.setTextColor(TH.menu_item);
 
     // Long names slide on the highlighted line and are clipped on the others
-    drawMarquee(text, 8+x, 64+y+(i*16)-8, 62+sx, FONT_SMALL, i==0);
+    drawMarquee(text, 8+x, 64+y+(i*16)-8, MENU_WIDTH - 16, FONT_SMALL, i==0);
   }
 
   // Say why the list is empty
   if(!count && empty)
   {
     spr.setTextColor(TH.menu_param);
-    spr.drawString(empty, 40+x+(sx/2), 64+y+16, FONT_SMALL);
+    spr.drawString(empty, x + MENU_WIDTH / 2, 64+y+16, FONT_SMALL);
   }
 }
 
@@ -3303,7 +3277,7 @@ static void fitText(char *text, size_t size, const char *src, int maxChars)
   snprintf(text, size, "%.*s", maxChars, src);
 }
 
-static void drawStations(int x, int y, int sx)
+static void drawStations(int x, int y)
 {
   if(stnLevel==0)
   {
@@ -3311,7 +3285,7 @@ static void drawStations(int x, int y, int sx)
       StationCountry country;
       if(stationsLocalCountry(i, &country)) snprintf(text, size, "%s", country.name);
       else *text = '\0';
-    }, x, y, sx, "No lists");
+    }, x, y, "No lists");
     return;
   }
 
@@ -3324,7 +3298,7 @@ static void drawStations(int x, int y, int sx)
       // Mark the listener's province
       const char *name = stationsRegionOpenName(i);
       snprintf(text, size, "%s%s", strcmp(name, stationsHomeRegion())? "" : "*", name);
-    }, x, y, sx);
+    }, x, y);
     return;
   }
 
@@ -3346,16 +3320,16 @@ static void drawStations(int x, int y, int sx)
     stationsField(name, record.name, STATION_NAME_LEN);
     if(!*name) stationsField(name, record.ps, STATION_PS_LEN);
     snprintf(text, size, "%.1f %s", record.freq / 100.0, name);
-  }, x, y, sx);
+  }, x, y);
 }
 
-static void drawLoadStations(int x, int y, int sx)
+static void drawLoadStations(int x, int y)
 {
   if(loadLevel==0)
   {
     drawList("Load List", stationsRegionCount(), loadIdx, [](int i, char *text, size_t size) {
       snprintf(text, size, "%s", stationsRegionName(i));
-    }, x, y, sx);
+    }, x, y);
     return;
   }
 
@@ -3366,7 +3340,7 @@ static void drawLoadStations(int x, int y, int sx)
     if(!country) { *text = '\0'; return; }
     // Mark the country already on the receiver
     snprintf(text, size, "%s%s", stationsIsLocal(country->code)? "*" : "", country->name);
-  }, x, y, sx);
+  }, x, y);
 }
 
 static void freqLabel(uint32_t freq, char *text, size_t size)
@@ -3374,14 +3348,14 @@ static void freqLabel(uint32_t freq, char *text, size_t size)
   snprintf(text, size, "%s%.1f", freq==currentFrequency? "> " : "", freq / 1000000.0);
 }
 
-static void drawAfList(int x, int y, int sx)
+static void drawAfList(int x, int y)
 {
   drawList(afMenuTuning? "AF Tune" : "RDS AF", afCount(), afMenuIdx, [](int i, char *text, size_t size) {
     freqLabel(afFrequency(i), text, size);
-  }, x, y, sx, "No AF");
+  }, x, y, "No AF");
 }
 
-static void drawEonList(int x, int y, int sx)
+static void drawEonList(int x, int y)
 {
   if(eonLevel==0)
   {
@@ -3389,22 +3363,22 @@ static void drawEonList(int x, int y, int sx)
       EonNetwork network;
       if(eonNetwork(i, &network)) fitText(text, size, network.ps, 10);
       else *text = '\0';
-    }, x, y, sx, "No EON");
+    }, x, y, "No EON");
     return;
   }
 
   drawList(eonTuning? "EON Tune" : eonSelected.ps, eonSelected.count, eonIdx, [](int i, char *text, size_t size) {
     freqLabel(eonSelected.freq[i], text, size);
-  }, x, y, sx, "No freqs");
+  }, x, y, "No freqs");
 }
 
-static void drawMemScan(int x, int y, int sx)
+static void drawMemScan(int x, int y)
 {
   const Memory memory = getMemory(memScanSlot());
   char text[16];
 
   sprintf(text, "Mem %2.2d", memScanSlot() + 1);
-  drawCommon(text, x, y, sx);
+  drawCommon(text, x, y);
   drawZoomedMenu(text);
 
   spr.setTextDatum(MC_DATUM);
@@ -3417,84 +3391,84 @@ static void drawMemScan(int x, int y, int sx)
   else
     sprintf(text, "%lu", (unsigned long)(memory.freq / 1000));
 
-  spr.drawString(text, 40+x+(sx/2), 50+y, FONT_LARGE);
-  spr.drawString(memory.name[0]? memory.name : bandModeDesc[memory.mode], 40+x+(sx/2), 76+y, FONT_SMALL);
+  spr.drawString(text, x + MENU_WIDTH / 2, 50+y, FONT_LARGE);
+  spr.drawString(memory.name[0]? memory.name : bandModeDesc[memory.mode], x + MENU_WIDTH / 2, 76+y, FONT_SMALL);
 
   if(!memScanRunning())
-    spr.drawString("Done", 40+x+(sx/2), 96+y, FONT_SMALL);
+    spr.drawString("Done", x + MENU_WIDTH / 2, 96+y, FONT_SMALL);
   else
-    spr.drawString(memScanListening()? "Holding" : "Seeking", 40+x+(sx/2), 96+y, FONT_SMALL);
+    spr.drawString(memScanListening()? "Holding" : "Seeking", x + MENU_WIDTH / 2, 96+y, FONT_SMALL);
 }
 
-static void drawAutoStore(int x, int y, int sx)
+static void drawAutoStore(int x, int y)
 {
-  drawCommon(menu[MENU_AUTOSTORE], x, y, sx, true);
+  drawCommon(menu[MENU_AUTOSTORE], x, y, true);
 
   for(int i=0 ; i<ITEM_COUNT(autoStoreActions) ; i++)
   {
     if(i == autoStoreIdx)
     {
-      drawZoomedMenu(autoStoreActions[i]);
+      drawZoomedOption(autoStoreActions[i]);
       spr.setTextColor(TH.menu_hl_text, TH.menu_hl_bg);
     }
     else
       spr.setTextColor(TH.menu_item);
 
     spr.setTextDatum(MC_DATUM);
-    spr.drawString(autoStoreActions[i], 40+x+(sx/2), 64+y+((i-autoStoreIdx)*16), FONT_SMALL);
+    spr.drawString(autoStoreActions[i], x + MENU_WIDTH / 2, 64+y+((i-autoStoreIdx)*16), FONT_SMALL);
   }
 }
 
-static void drawPtySearch(int x, int y, int sx)
+static void drawPtySearch(int x, int y)
 {
   char line[16];
 
   if(ptySearchPhase() == PTYS_SEARCHING)
   {
-    drawCommon(menu[MENU_PTYSEARCH], x, y, sx);
+    drawCommon(menu[MENU_PTYSEARCH], x, y);
     spr.setTextDatum(MC_DATUM);
     spr.setTextColor(TH.menu_param);
-    drawMarquee(ptySearchName(ptySearchChoice()), 8+x, 34+y, 62+sx, FONT_SMALL, true);
+    drawMarquee(ptySearchName(ptySearchChoice()), 8+x, 34+y, MENU_WIDTH - 16, FONT_SMALL, true);
     sprintf(line, "%.1f", ptySearchFrequency() / 1000000.0);
     spr.setTextDatum(MC_DATUM);
-    spr.drawString(line, 40+x+(sx/2), 66+y, FONT_LARGE);
+    spr.drawString(line, x + MENU_WIDTH / 2, 66+y, FONT_LARGE);
     spr.setTextColor(TH.menu_item);
-    spr.drawString("Click: stop", 40+x+(sx/2), 100+y, FONT_SMALL);
+    spr.drawString("Click: stop", x + MENU_WIDTH / 2, 100+y, FONT_SMALL);
     return;
   }
 
   // The programme types, around the one selected
-  drawCommon(menu[MENU_PTYSEARCH], x, y, sx, true);
+  drawCommon(menu[MENU_PTYSEARCH], x, y, true);
   int count = ptySearchChoices();
   for(int i=-2 ; i<3 && count ; i++)
   {
     int idx = ((ptySearchChoice() + i) % count + count) % count;
     if(i == 0)
     {
-      drawZoomedMenu(ptySearchName(idx));
+      drawZoomedOption(ptySearchName(idx));
       spr.setTextColor(TH.menu_hl_text, TH.menu_hl_bg);
     }
     else spr.setTextColor(TH.menu_item);
     spr.setTextDatum(MC_DATUM);
-    drawMarquee(ptySearchName(idx), 8+x, 57+y+(i*16), 62+sx, FONT_SMALL, i == 0);
+    drawMarquee(ptySearchName(idx), 8+x, 57+y+(i*16), MENU_WIDTH - 16, FONT_SMALL, i == 0);
   }
 }
 
-static void drawDxWatch(int x, int y, int sx)
+static void drawDxWatch(int x, int y)
 {
   if(dxWatchPhase()==DXW_OFF)
   {
-    drawCommon(menu[MENU_DXWATCH], x, y, sx, true);
+    drawCommon(menu[MENU_DXWATCH], x, y, true);
     for(int i=0 ; i<ITEM_COUNT(dxwActions) ; i++)
     {
       if(i == dxwIdx)
       {
-        drawZoomedMenu(dxwActions[i]);
+        drawZoomedOption(dxwActions[i]);
         spr.setTextColor(TH.menu_hl_text, TH.menu_hl_bg);
       }
       else spr.setTextColor(TH.menu_item);
       spr.setTextDatum(MC_DATUM);
-      spr.drawString(dxwActions[i], 40+x+(sx/2), 64+y+((i-dxwIdx)*16), FONT_SMALL);
+      spr.drawString(dxwActions[i], x + MENU_WIDTH / 2, 64+y+((i-dxwIdx)*16), FONT_SMALL);
     }
     return;
   }
@@ -3503,38 +3477,38 @@ static void drawDxWatch(int x, int y, int sx)
   const DxCatch *last = dxWatchLastCatch();
   bool caught = dxWatchPhase()==DXW_CATCH && last;
 
-  drawCommon(caught? "DX Catch!" : menu[MENU_DXWATCH], x, y, sx);
+  drawCommon(caught? "DX Catch!" : menu[MENU_DXWATCH], x, y);
   spr.setTextDatum(MC_DATUM);
   spr.setTextColor(TH.menu_param);
 
   if(caught)
   {
     sprintf(line, "%.1f", last->freq / 1000000.0);
-    spr.drawString(line, 40+x+(sx/2), 44+y, FONT_LARGE);
+    spr.drawString(line, x + MENU_WIDTH / 2, 44+y, FONT_LARGE);
     sprintf(line, "PI %04X", last->pi);
-    spr.drawString(line, 40+x+(sx/2), 68+y, FONT_SMALL);
-    drawMarquee(last->ps[0]? last->ps : "- - -", 8+x, 76+y, 62+sx, FONT_SMALL, true);
-    spr.drawString("Click: stop", 40+x+(sx/2), 100+y, FONT_SMALL);
+    spr.drawString(line, x + MENU_WIDTH / 2, 68+y, FONT_SMALL);
+    drawMarquee(last->ps[0]? last->ps : "- - -", 8+x, 76+y, MENU_WIDTH - 16, FONT_SMALL, true);
+    spr.drawString("Click: stop", x + MENU_WIDTH / 2, 100+y, FONT_SMALL);
     return;
   }
 
-  spr.drawString(dxWatchPhase()==DXW_LEARNING? "Learning" : "Watching", 40+x+(sx/2), 40+y, FONT_SMALL);
+  spr.drawString(dxWatchPhase()==DXW_LEARNING? "Learning" : "Watching", x + MENU_WIDTH / 2, 40+y, FONT_SMALL);
   sprintf(line, "%.1f", dxWatchFrequency() / 1000000.0);
-  spr.drawString(line, 40+x+(sx/2), 60+y, FONT_LARGE);
+  spr.drawString(line, x + MENU_WIDTH / 2, 60+y, FONT_LARGE);
   sprintf(line, "Sweep %u", dxWatchSweeps() + 1);
-  spr.drawString(line, 40+x+(sx/2), 84+y, FONT_SMALL);
+  spr.drawString(line, x + MENU_WIDTH / 2, 84+y, FONT_SMALL);
   sprintf(line, "Catches %u", dxWatchCatches());
-  spr.drawString(line, 40+x+(sx/2), 100+y, FONT_SMALL);
+  spr.drawString(line, x + MENU_WIDTH / 2, 100+y, FONT_SMALL);
 }
 
-static void drawDebug(int x, int y, int sx)
+static void drawDebug(int x, int y)
 {
   if(debugEdit)
   {
     char value[24];
     int maximum;
     bool fm = bands[bandIdx].bandMode==FM;
-    drawCommon("Edit", x, y, sx);
+    drawCommon("Edit", x, y);
     if(debugSetting(debugEdit, &maximum))
     {
       if(debugEdit==DBG_BATT_CAL) snprintf(value, sizeof(value), "%+ld mV", (long)debugValue);
@@ -3544,10 +3518,10 @@ static void drawDebug(int x, int y, int sx)
     else freqText(value, sizeof(value), debugValue, fm);
     spr.setTextDatum(MC_DATUM);
     spr.setTextColor(TH.menu_param);
-    drawMarquee(value, 8+x, 52+y, 62+sx, FONT_LARGE, false);
+    drawMarquee(value, 8+x, 52+y, MENU_WIDTH - 16, FONT_LARGE, false);
     char label[32];
     debugLabel(debugEdit, label, sizeof(label));
-    drawMarquee(label, 8+x, 84+y, 62+sx, FONT_SMALL, true);
+    drawMarquee(label, 8+x, 84+y, MENU_WIDTH - 16, FONT_SMALL, true);
     return;
   }
 
@@ -3555,78 +3529,79 @@ static void drawDebug(int x, int y, int sx)
   snprintf(title, sizeof(title), "%s%s", bands[bandIdx].bandName, debugBandLimitsChanged(bandIdx)? "*" : "");
   drawList(title, DBG_COUNT - 1, debugIdx, [](int i, char *text, size_t size) {
     debugLabel(i + 1, text, size);
-  }, x, y, sx);
+  }, x, y);
 }
 
-static void drawDxMode(int x, int y, int sx)
+static void drawDxMode(int x, int y)
 {
-  drawCommon(settings[MENU_DXMODE], x, y, sx);
-  drawZoomedMenu(settings[MENU_DXMODE]);
+  drawCommon(settings[MENU_DXMODE], x, y);
+  drawZoomedOption(settings[MENU_DXMODE]);
   spr.setTextDatum(MC_DATUM);
 
   spr.setTextColor(TH.menu_param);
-  spr.drawString(dxMode ? "On" : "Off", 40+x+(sx/2), 60+y, FONT_LARGE);
+  spr.drawString(dxMode ? "On" : "Off", x + MENU_WIDTH / 2, 60+y, FONT_LARGE);
 }
 
-void drawSideBar(uint16_t cmd, int x, int y, int sx)
+void drawSideBar(uint16_t cmd, int x, int y)
 {
   if(sleepOn()) return;
 
   switch(cmd)
   {
-    case CMD_MENU:       drawMenu(x, y, sx);       break;
-    case CMD_SETTINGS:   drawSettings(x, y, sx);   break;
-    case CMD_MODE:       drawMode(x, y, sx);       break;
-    case CMD_STEP:       drawStep(x, y, sx);       break;
-    case CMD_SEEK:       drawSeek(x, y, sx);       break;
-    case CMD_SCAN:       drawScan(x, y, sx);       break;
-    case CMD_BAND:       drawBand(x, y, sx);       break;
-    case CMD_BANDWIDTH:  drawBandwidth(x, y, sx);  break;
-    case CMD_THEME:      drawTheme(x, y, sx);      break;
-    case CMD_UI:         drawUILayout(x, y, sx);   break;
-    case CMD_VOLUME:     drawVolume(x, y, sx);     break;
-    case CMD_AGC:        drawAgc(x, y, sx);        break;
-    case CMD_SOFTMUTE:   drawSoftMuteMaxAtt(x, y, sx);break;
-    case CMD_CAL:        drawCal(x, y, sx);        break;
-    case CMD_AVC:        drawAvc(x, y, sx);        break;
-    case CMD_FM_REGION:  drawFmRegion(x, y, sx);   break;
-    case CMD_FM_STEREO:  drawFmStereo(x, y, sx);   break;
-    case CMD_ANTCAP:     drawAntennaCapacitor(x, y, sx);break;
-    case CMD_DSP_PATCHES: drawDspPatches(x, y, sx); break;
-    case CMD_BRT:        drawBrt(x, y, sx);        break;
-    case CMD_RDS:        drawRDSMode(x, y, sx);    break;
-    case CMD_MEMORY:     drawMemory(x, y, sx);     break;
-    case CMD_OFFTIMER:   drawOffTimer(x, y, sx);   break;
-    case CMD_SLEEP:      drawSleep(x, y, sx);      break;
-    case CMD_SLEEPMODE:  drawSleepMode(x, y, sx);  break;
-    case CMD_USBMODE:    drawUSBMode(x, y, sx);    break;
-    case CMD_TCPMODE:    drawTCPMode(x, y, sx);    break;
-    case CMD_BLEMODE:    drawBleMode(x, y, sx);    break;
-    case CMD_WIFIMODE:   drawWiFiMode(x, y, sx);   break;
-    case CMD_UPDATEFW:   drawUpdateFW(x, y, sx);   break;
-    case CMD_ZOOM:       drawZoom(x, y, sx);       break;
-    case CMD_ENC_ACCEL:  drawEncoderAcceleration(x, y, sx);break;
-    case CMD_SCROLL:     drawScrollDir(x, y, sx);  break;
-    case CMD_UTCOFFSET:  drawUTCOffset(x, y, sx);  break;
-    case CMD_DATETIME:   drawDateTime(x, y, sx);   break;
-    case CMD_SQUELCH:    drawSquelch(x, y, sx);    break;
-    case CMD_MEMSCAN:    drawMemScan(x, y, sx);    break;
-    case CMD_AUTOSTORE:  drawAutoStore(x, y, sx);  break;
-    case CMD_STATIONS:   drawStations(x, y, sx);   break;
-    case CMD_LOADSTN:    drawLoadStations(x, y, sx); break;
-    case CMD_AFLIST:     drawAfList(x, y, sx);     break;
-    case CMD_EONLIST:    drawEonList(x, y, sx);    break;
-    case CMD_DXMODE:     drawDxMode(x, y, sx);     break;
-    case CMD_DXWATCH:    drawDxWatch(x, y, sx);    break;
-    case CMD_PTYSEARCH:  drawPtySearch(x, y, sx);  break;
+    case CMD_MENU:       drawMenu(x, y);       break;
+    case CMD_SETTINGS:   drawSettings(x, y);   break;
+    case CMD_MODE:       drawMode(x, y);       break;
+    case CMD_STEP:       drawStep(x, y);       break;
+    case CMD_SEEK:       drawSeek(x, y);       break;
+    case CMD_SCAN:       drawScan(x, y);       break;
+    case CMD_BAND:       drawBand(x, y);       break;
+    case CMD_BANDWIDTH:  drawBandwidth(x, y);  break;
+    case CMD_THEME:      drawTheme(x, y);      break;
+    case CMD_UI:         drawUILayout(x, y);   break;
+    case CMD_VOLUME:     drawVolume(x, y);     break;
+    case CMD_AGC:        drawAgc(x, y);        break;
+    case CMD_SOFTMUTE:   drawSoftMuteMaxAtt(x, y);break;
+    case CMD_CAL:        drawCal(x, y);        break;
+    case CMD_AVC:        drawAvc(x, y);        break;
+    case CMD_FM_REGION:  drawFmRegion(x, y);   break;
+    case CMD_FM_STEREO:  drawFmStereo(x, y);   break;
+    case CMD_ANTCAP:     drawToggle(settings[MENU_ANTCAP], autoAntennaCapacitor, x, y);break;
+    case CMD_AMP_CLASS:  drawAmpClass(x, y);   break;
+    case CMD_DSP_PATCHES: drawDspPatches(x, y); break;
+    case CMD_BRT:        drawBrt(x, y);        break;
+    case CMD_RDS:        drawRDSMode(x, y);    break;
+    case CMD_MEMORY:     drawMemory(x, y);     break;
+    case CMD_OFFTIMER:   drawOffTimer(x, y);   break;
+    case CMD_SLEEP:      drawSleep(x, y);      break;
+    case CMD_SLEEPMODE:  drawSleepMode(x, y);  break;
+    case CMD_USBMODE:    drawUSBMode(x, y);    break;
+    case CMD_TCPMODE:    drawTCPMode(x, y);    break;
+    case CMD_BLEMODE:    drawBleMode(x, y);    break;
+    case CMD_WIFIMODE:   drawWiFiMode(x, y);   break;
+    case CMD_UPDATEFW:   drawUpdateFW(x, y);   break;
+    case CMD_ZOOM:       drawToggle(settings[MENU_ZOOM], zoomMenu, x, y);       break;
+    case CMD_ENC_ACCEL:  drawToggle(settings[MENU_ENC_ACCEL], encoderAcceleration, x, y);break;
+    case CMD_SCROLL:     drawScrollDir(x, y);  break;
+    case CMD_UTCOFFSET:  drawUTCOffset(x, y);  break;
+    case CMD_DATETIME:   drawDateTime(x, y);   break;
+    case CMD_SQUELCH:    drawSquelch(x, y);    break;
+    case CMD_MEMSCAN:    drawMemScan(x, y);    break;
+    case CMD_AUTOSTORE:  drawAutoStore(x, y);  break;
+    case CMD_STATIONS:   drawStations(x, y);   break;
+    case CMD_LOADSTN:    drawLoadStations(x, y); break;
+    case CMD_AFLIST:     drawAfList(x, y);     break;
+    case CMD_EONLIST:    drawEonList(x, y);    break;
+    case CMD_DXMODE:     drawDxMode(x, y);     break;
+    case CMD_DXWATCH:    drawDxWatch(x, y);    break;
+    case CMD_PTYSEARCH:  drawPtySearch(x, y);  break;
     case CMD_BATTERY:
-      drawCommon(settings[MENU_BATTERY], x, y, sx);
-      drawZoomedMenu(settings[MENU_BATTERY]);
+      drawCommon(settings[MENU_BATTERY], x, y);
+      drawZoomedOption(settings[MENU_BATTERY]);
       spr.setTextDatum(MC_DATUM);
       spr.setTextColor(TH.menu_param);
-      spr.drawString(batteryShowPercent? "Percent" : "Voltage", 40+x+(sx/2), 60+y, FONT_LARGE);
+      spr.drawString(batteryShowPercent? "Percent" : "Voltage", x + MENU_WIDTH / 2, 60+y, FONT_LARGE);
       break;
-    case CMD_DEBUG:      drawDebug(x, y, sx);      break;
-    default:             drawInfo(x, y, sx);       break;
+    case CMD_DEBUG:      drawDebug(x, y);      break;
+    default:             drawInfo(x, y);       break;
   }
 }
