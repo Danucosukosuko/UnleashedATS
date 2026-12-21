@@ -12,6 +12,7 @@
 // Commands
 #define CMD_NONE       0x0000
 #define CMD_FREQ       0x0100
+#define CMD_TUNE       0x0200 // Temporary main-screen tuning shortcut
 #define CMD_BAND       0x1000 //-MENU MODE starts here
 #define CMD_VOLUME     0x1100 // |
 #define CMD_AGC        0x1200 // |
@@ -65,6 +66,7 @@
 #define CMD_GAME       0x4100 // The hidden game
 #define CMD_DXLOG      0x4200 // DX Watch log
 #define CMD_PTYSEARCH  0x4300 // PTY Search
+#define CMD_AMP_CLASS  0x4400 // Speaker amplifier class
 
 // UI Layouts
 #define UI_DEFAULT  0
@@ -84,6 +86,7 @@ typedef struct
 {
   uint8_t idx;      // SI473X device bandwidth index
   const char *desc; // Bandwidth description
+  uint32_t hz;     // Nominal filter width; 0 means automatic
 } Bandwidth;
 
 typedef struct
@@ -136,11 +139,15 @@ VfoState captureVfo();
 VfoState getVfo(uint8_t index);
 bool selectVfo(uint8_t index);
 void copyVfo();
-bool setVfoFrequency(uint8_t index, uint32_t freq);
+// Apply a frequency in the current band and refresh station information.
+// Callers handle validation, VFO bookkeeping and saving preferences.
+bool applyFrequency(uint32_t freq);
+// A preferred mode selects bands with that default mode and applies it before tuning.
+bool setVfoFrequency(uint8_t index, uint32_t freq, int8_t preferredMode = -1);
 bool setMode(uint8_t mode);
 
 uint8_t seekMode(bool toggle = false);
-void drawSideBar(uint16_t cmd, int x, int y, int sx);
+void drawSideBar(uint16_t cmd, int x, int y);
 bool doSideBar(uint16_t cmd, int16_t enc, int16_t enca);
 void doSelectDigit(int16_t enc);
 bool clickHandler(uint16_t cmd, bool shortPress);
@@ -167,6 +174,12 @@ uint8_t getFreqInputPos();
 int getFreqInputStep();
 const Step *getCurrentStep();
 const Bandwidth *getCurrentBandwidth();
+const Bandwidth *getDefaultBandwidth();
+bool setBandwidthHz(uint32_t hz);
+// Temporarily select an FM/AM band and bandwidth covering the range; restore
+// receiver settings afterward without requesting a preferences save.
+bool scanBandRange(uint32_t from, uint32_t to, uint32_t step, uint32_t bandwidth,
+                   ScanSample sample, void *context);
 uint8_t getRDSMode();
 int getTotalRDSModes();
 

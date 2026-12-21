@@ -14,6 +14,23 @@
 // Preferences saved here
 Preferences prefs;
 
+String prefsReceiverName()
+{
+  Preferences network;
+  char name[RECEIVER_NAME_MAX + 1] = {};
+  if(network.begin("network", true, STORAGE_PARTITION) && network.isKey("receivername"))
+    network.getString("receivername", name, sizeof(name));
+  return receiverNameValid(name)? String(name) : String();
+}
+
+bool prefsSaveReceiverName(const String &name)
+{
+  Preferences network;
+  if(!network.begin("network", false, STORAGE_PARTITION)) return false;
+  if(name.isEmpty()) return !network.isKey("receivername") || network.remove("receivername");
+  return network.putString("receivername", name) == name.length();
+}
+
 static uint32_t itIsTimeToSave = 0;       // Preferences to save, or 0 for none
 static bool savingPrefsFlag    = false;   // TRUE: Saving preferences
 static bool prefsFrozen        = false;   // TRUE: A backup is being restored
@@ -214,12 +231,14 @@ void prefsSave(uint32_t items)
     prefs.putUChar("AmSoftMute",  AmSoftMuteIdx);  // AM soft mute
     prefs.putUChar("SsbSoftMute", SsbSoftMuteIdx); // SSB soft mute
     prefs.putUShort("Sleep",      currentSleep);   // Sleep delay
+    prefs.putFloat("BatteryFactor", batteryFactor);
     prefs.putUShort("OffTimer", offTimerMinutes);
     prefs.putUChar("Theme",       themeId(themeIdx)); // Color theme, by its stable id
     prefs.putUChar("RDSMode",     rdsModeIdx);     // RDS mode
     prefs.putUChar("SleepMode",   sleepModeIdx);   // Sleep mode
     prefs.putUChar("ZoomMenu",    zoomMenu);       // TRUE: Zoom menu
     prefs.putBool("ScrollDir", scrollDirection<0); // TRUE: Reverse scroll
+    prefs.putBool("DialVolume", dialVolume);
     prefs.putBool("EncAccel", encoderAcceleration); // TRUE: Encoder acceleration
     prefs.putBool("EncHalfStep", encoderHalfStep); // TRUE: Encoder half-step mode
     prefs.putUChar("UTCOffset",   utcOffsetIdx);   // UTC Offset
@@ -232,12 +251,13 @@ void prefsSave(uint32_t items)
     prefs.putBool("DXMode",       dxMode);         // Weak signal listening
     prefs.putBool("BattPct",      batteryShowPercent); // Battery as a percentage
     prefs.putUChar("UpdChan",     otaChannel);     // Releases only, or betas too
+    if(!ampClassFixedD) prefs.putBool("AmpClassD", ampClassD);
     prefs.putBool("AudioClamp",   audioClamp);     // Hardware audio clamp present
     prefs.putBool("AutoAntCap", autoAntennaCapacitor);
     prefs.putUChar("DSPPatchset", dspPatchesIdx);  // DSP patches
     prefs.putUChar("UILayout",    uiLayoutIdx);    // UI Layout
     prefs.putChar("WiFiPower", wifiPowerDbm.load());
-    prefs.putChar("BLEPower", blePowerDbm.load());
+    prefs.putChar("BLEPower", blePowerDbm);
     prefs.putUChar("BLEMode",     bleModeIdx);     // Bluetooth mode
     prefs.putUChar("USBMode",     usbModeIdx);     // USB mode
     prefs.putUChar("TCPMode",     tcpModeIdx);     // TCP mode
@@ -306,12 +326,15 @@ bool prefsLoad(uint32_t items)
     AmSoftMuteIdx  = prefs.getUChar("AmSoftMute", AmSoftMuteIdx);   // AM soft mute
     SsbSoftMuteIdx = prefs.getUChar("SsbSoftMute", SsbSoftMuteIdx); // SSB soft mute
     currentSleep   = prefs.getUShort("Sleep", currentSleep);    // Sleep delay
+    float factor = prefs.getFloat("BatteryFactor", DEFAULT_BATTERY_FACTOR);
+    batteryFactor = isfinite(factor) && factor > 0 ? factor : DEFAULT_BATTERY_FACTOR;
     offTimerMinutes = prefs.getUShort("OffTimer", 0);
     themeSelectId(prefs.getUChar("Theme", themeId(themeIdx))); // Color theme
     rdsModeIdx     = prefs.getUChar("RDSMode", rdsModeIdx);     // RDS mode
     sleepModeIdx   = prefs.getUChar("SleepMode", sleepModeIdx); // Sleep mode
     zoomMenu       = prefs.getUChar("ZoomMenu", zoomMenu);      // TRUE: Zoom menu
     scrollDirection = prefs.getBool("ScrollDir", scrollDirection<0)? -1:1; // TRUE: Reverse scroll
+    dialVolume = prefs.getBool("DialVolume", false);
     encoderAcceleration = prefs.getBool("EncAccel", true); // Encoder acceleration
     setEncoderHalfStep(prefs.getBool("EncHalfStep", encoderHalfStep)); // Encoder half-step mode
     utcOffsetIdx   = prefs.getUChar("UTCOffset", utcOffsetIdx); // UTC Offset
@@ -328,7 +351,8 @@ bool prefsLoad(uint32_t items)
     dxMode         = prefs.getBool("DXMode", false);            // Weak signal listening
     batteryShowPercent = prefs.getBool("BattPct", false);       // Battery as a percentage
     otaChannel     = prefs.getUChar("UpdChan", OTA_STABLE) ? OTA_BETA : OTA_STABLE; // Update channel
-    audioClamp     = prefs.getBool("AudioClamp", true);        // Hardware audio clamp present
+    if(!ampClassFixedD) ampClassD = prefs.getBool("AmpClassD", false);
+    audioClamp     = prefs.getBool("AudioClamp", AUDIO_MUTE >= 0);        // Hardware audio clamp present
     autoAntennaCapacitor = prefs.getBool("AutoAntCap", false);
     dspPatchesIdx  = prefs.getUChar("DSPPatchset", DSP_PATCHES_DEFAULT); // Uploaded patch set
     uiLayoutIdx    = prefs.getUChar("UILayout", uiLayoutIdx);   // UI Layout

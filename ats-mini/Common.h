@@ -33,8 +33,8 @@ static constexpr const lgfx::IFont* FONT_DIGITS  = &lgfx::fonts::Font7;  // 48px
 #define AUTHORS_LINE5  "UnleashedATS CFW: Danucosukosuko"
 
 #define VER_CFW        103  // UnleashedATS version (v1.03)
-#define VER_BETA         1  // Beta number of this build, 0 for a release (v1.02-2.46-beta1 is 102 and 1)
-#define VER_APP        246  // ATS-Mini version the CFW is based on
+#define VER_BETA         0  // Beta number of this build, 0 for a release (v1.02-2.46-beta1 is 102 and 1)
+#define VER_APP        251  // ATS-Mini version the CFW is based on
 #define VER_OTA          1  // OTA compatibility; bump when a full USB flash is required
 #define VER_SETTINGS    71  // Settings version
 #define VER_MEMORIES    71  // Memories version
@@ -76,8 +76,9 @@ static constexpr const lgfx::IFont* FONT_DIGITS  = &lgfx::fonts::Font7;  // 48px
 #define RESET_PIN     16            // GPIO16   SI4732/5 Reset
 #define ESP32_I2C_SCL  8            // GPIO8    SI4732/5 Clock
 #define ESP32_I2C_SDA 18            // GPIO18   SI4732/5 Data
-#define AUDIO_MUTE    17            // GPIO17   Hardware L/R mute, controlled by firmware (1 = Mute)
-#define PIN_AMP_EN    -1            // T-Embed shield has no separate amp enable pin
+#define AUDIO_MUTE    -1            // No separate audio clamp
+#define PIN_AMP_EN    17            // GPIO17   Amplifier control (0 = Enable)
+#define AMP_ENABLE_LEVEL LOW
 
 // Display PINs
 #define PIN_LCD_BL    15            // GPIO15   LCD backlight (PWM brightness control)
@@ -97,6 +98,7 @@ static constexpr const lgfx::IFont* FONT_DIGITS  = &lgfx::fonts::Font7;  // 48px
 #define ESP32_I2C_SDA 18            // GPIO18   SI4732/5 Data
 #define AUDIO_MUTE     3            // GPIO3    Hardware L/R mute, controlled by firmware (1 = Mute)
 #define PIN_AMP_EN    10            // GPIO10   Hardware Audio Amplifer enable (1 = Enable)
+#define AMP_ENABLE_LEVEL HIGH
 
 // Display PINs
 #define PIN_LCD_BL    38            // GPIO38   LCD backlight (PWM brightness control)
@@ -128,18 +130,21 @@ static constexpr const lgfx::IFont* FONT_DIGITS  = &lgfx::fonts::Font7;  // 48px
 #define BLE_OFF        0 // Bluetooth is disabled
 #define BLE_ADHOC      1 // Ad hoc BLE serial protocol
 #define BLE_KENWOOD    2 // Kenwood CAT over BLE serial
-#define BLE_HID        3 // BLE HID central
-#define BLE_UNPAIR_ALL 4 // Clear all BLE bonds, then disable Bluetooth
+#define BLE_FMDX       3 // FM-DX protocol over BLE serial
+#define BLE_HID        4 // BLE HID central
+#define BLE_UNPAIR_ALL 5 // Clear all BLE bonds, then disable Bluetooth
 
 // USB modes
 #define USB_OFF        0 // USB is disabled
 #define USB_ADHOC      1 // Ad hoc serial protocol
 #define USB_KENWOOD    2 // Kenwood CAT protocol
+#define USB_FMDX       3 // FM-DX protocol
 
 // TCP modes
 #define TCP_OFF        0 // TCP control is disabled
 #define TCP_ADHOC      1 // Ad hoc protocol over TCP
 #define TCP_KENWOOD    2 // Kenwood CAT over TCP
+#define TCP_FMDX       3 // FM-DX protocol over TCP
 
 //
 // Data Types
@@ -212,6 +217,7 @@ extern uint8_t sleepModeIdx;
 extern bool zoomMenu;
 extern int8_t scrollDirection;
 extern bool encoderHalfStep;
+extern bool dialVolume;
 extern bool encoderAcceleration;
 extern uint8_t utcOffsetIdx;
 extern uint8_t uiLayoutIdx;
@@ -252,12 +258,18 @@ int getCurrentBFO();
 bool updateFrequency(int64_t newFreq, bool wrap = true);
 bool doSeek(int16_t enc, int16_t enca);
 bool doTune(int16_t enc);
+// FM/AM hardware seek; return whether the display needs updating.
+bool seekStation(bool up);
 bool clickFreq(bool shortPress);
 uint8_t doAbout(int16_t enc);
 bool consumeAbortPending();
 
-// Battery.c
-float batteryMonitor();
+// Battery.cpp
+constexpr float DEFAULT_BATTERY_FACTOR = 1.702f; // Millivolts per ADC count
+extern float batteryFactor;
+float batteryRead(float factor = batteryFactor);   // One unfiltered reading
+float batteryMonitor();                              // Filtered, for the display
+float batteryCalibrationFactor(float measuredVolts);
 bool drawBattery(int x, int y);
 uint8_t batteryPercent();
 bool batteryCharging();
@@ -265,6 +277,13 @@ extern bool batteryShowPercent;
 extern int16_t batteryCalMv;
 
 // Scan.c (frequencies and steps in Hz)
+using ScanSample = bool (*)(uint32_t freq, uint8_t rssi, uint8_t snr, void *context);
+// Synchronous sweep within the current band/mode/bandwidth. Callback receives
+// actual tuned Hz and native RSSI/SNR; it must not retune or change radio settings.
+// Return false from the callback to stop the sweep.
+// Caller owns muting, BFO setup, seekStop reset and tuning restoration.
+// False means invalid range, cancellation or tune failure.
+bool scanSweep(uint32_t from, uint32_t to, uint32_t step, ScanSample sample, void *context);
 void scanRun(uint32_t centerFreq, uint32_t step);
 float scanGetRSSI(uint32_t freq);
 float scanGetSNR(uint32_t freq);
@@ -321,7 +340,7 @@ extern const size_t wifiPowerCount;
 extern const BlePowerOption blePowerOptions[];
 extern const size_t blePowerCount;
 extern std::atomic<int8_t> wifiPowerDbm;
-extern std::atomic<int8_t> blePowerDbm;
+extern int8_t blePowerDbm;
 
 bool wifiPowerValid(int power);
 bool blePowerValid(int power);
@@ -331,6 +350,10 @@ void bleApplyPower();
 // Network.cpp
 int8_t getWiFiStatus();
 char *getWiFiIPAddress();
+static constexpr size_t RECEIVER_NAME_MAX = 16;
+extern String receiverName;
+String receiverHostname(String name);
+bool receiverNameValid(const String &name);
 void netInit(uint8_t netMode);
 void netStop();
 bool ntpIsAvailable();

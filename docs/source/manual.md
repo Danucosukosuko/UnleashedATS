@@ -34,9 +34,9 @@ Controls are implemented through the encoder knob:
 
 | Gesture                | Result                                                                |
 |------------------------|-----------------------------------------------------------------------|
-| Rotate                 | Tunes frequency, navigates menu, adjusts parameters.                  |
+| Rotate                 | Tunes frequency or adjusts volume in VFO mode, navigates menus, adjusts parameters.                  |
 | Click (<0.5 sec)       | Opens menu, selects.                                                  |
-| Short press (>0.5 sec) | Volume shortcut in VFO mode, context-dependent action in other modes. |
+| Short press (>0.5 sec) | Selects the other dial function in VFO mode, context-dependent action in other modes. |
 | Long press (>2 sec)    | Sleep on/off.                                                         |
 | Press and rotate       | Direct frequency input mode, fine tuning in Seek mode.                |
 
@@ -53,8 +53,8 @@ The menu can be invoked by clicking the encoder button and is closed automatical
 
 * **Mode** - FM (only available on the VHF band); LSB, USB, AM (available on other bands). The receiver doesn't support the NFM mode (on any band, including the CB) due to limitations of the SI4732 chip.
 * **Band** - List of [Bands](#bands-table).
-* **Volume** - 0 (silent) ... 63 (max). The headphone volume level can be low (compared to the built-in speaker) due to limitation of the initial hardware design. Use short press to mute/unmute.
-* **VFO A/B** - Click to switch between two tuning slots, or short press (>0.5 sec) to copy the active slot into the inactive slot without switching. Both actions return to tuning. Each slot remembers its frequency (including SSB fine tuning), band, mode, step, and bandwidth. Tuning and memory recall affect only the active slot; other settings and memory slots are shared. Both slots and the active selection are saved after 10 seconds of inactivity. Initially, both slots contain the current tuning position.
+* **Volume** - Hold the highlighted menu item for half a second to switch the main dial between frequency (default) and volume. The radio confirms and remembers the choice. An inverted **Vol:** label means the dial controls volume. A short press on the main screen selects the other function until you click or it times out. Click the Volume menu item to adjust volume from 0 (silent) to 63 (max). The headphone volume level can be low (compared to the built-in speaker) due to limitation of the initial hardware design. Use short press to mute/unmute.
+* **VFO A/B** - Click to switch between two tuning slots, or short press (>0.5 sec) to copy the active slot into the inactive slot without switching. Both actions return to the main screen. Each slot remembers its frequency (including SSB fine tuning), band, mode, step, and bandwidth. Tuning and memory recall affect only the active slot; other settings and memory slots are shared. Both slots and the active selection are saved after 10 seconds of inactivity. Initially, both slots contain the current tuning position.
 * **Step** - Tuning step (not every step is available on every band and mode).
 * **Seek** - Seek up or down on AM/FM, normal tuning on LSB/USB (hardware seek function is not supported by SI4732 on SSB). Rotate or click the encoder to stop the seek. Use short press to switch between the seek, [schedule](#schedule) and auto modes. Use press and rotate for manual fine tuning. In the auto mode (marked "Auto"), rotating the encoder erases every memory slot and fills it again from a sweep of the current band.
 * **Scan** - Scan a frequency range and plot the RSSI (S) and SNR (N) graphs (unfortunately, these metrics are almost meaningless in SSB modes due to SI4732 patch limitations). Both graphs are normalized to 0.0 - 1.0 range. While the Scan mode is active, short press the encoder for 0.5 seconds to rescan. To abort a running scan process click or rotate the encoder.
@@ -81,11 +81,11 @@ The menu can be invoked by clicking the encoder button and is closed automatical
 * **Date/Time** - Set the UTC date and time with the encoder. Click to select the next field, or short press to set the clock and close the menu. A timeout closes the menu without changing the clock.
 * **UTC Offset** - Affects the displayed date and time. Please note that automatic DST transitions are not supported; the offset needs to be adjusted manually.
 * **Sleep Timer** - Automatic sleep interval in seconds (Off - disabled).
-* **Sleep Mode** - Locked - lock the encoder rotation during sleep; Unlocked - allow tuning the frequency in sleep mode; CPU Sleep - the maximum power saving mode. With the display being on, default brightness, and Wi-Fi the power consumption is about 170mA, without Wi-Fi 100mA, Locked/Unlocked modes draw about 70mA, CPU sleep mode draws about 40mA.
+* **Sleep Mode** - Locked - lock the encoder rotation during sleep; Unlocked - allow the selected dial function while the screen is off; CPU Sleep - the maximum power saving mode. With the display being on, default brightness, and Wi-Fi the power consumption is about 170mA, without Wi-Fi 100mA, Locked/Unlocked modes draw about 70mA, CPU sleep mode draws about 40mA.
 * **Off Timer** - Short press the menu entry to shut down immediately into deep sleep, or click to adjust the timer (5–240 minutes, in 5-minute steps). While adjusting, turn the encoder to start or restart the timer; short press to disable it (Off). The remaining time alternates with the date and time in the info panel. The timer works during sleep and restarts on each power-up. After shutdown, cycle the power switch or press reset to restart the receiver. This is not a true power-off state: the receiver still draws some current.
 * **Theme** - Color theme. Themes made in the web [theme editor](#theme-editor) are listed after the built-in ones, and built-in themes hidden there are left out.
 * **UI Layout** - Alternative UI layouts. For now there is just one alternative UI with large S-meter and S/N-meter.
-* **Zoom Menu** - Display the currently selected menu item using a larger font (accessibility option).
+* **Zoom Menu** - Enlarge the selected item and show menu and info panel text in uppercase. Memory slot names keep their original spelling.
 * **Scroll Dir.** - Menu scroll direction for clockwise encoder turn.
 * **Enc. Accel.** - Increase tuning and adjustment speed when turning the encoder quickly (On by default). Disable for a constant step per click.
 * **RDS** - Radio Data System options: PS - radio station name, CT - date and time, RT - text, PTY - genre, ALL (EU/US) - everything, OFF - turn RDS off, ALL+AF (EU/US) - everything, and follow the station to a stronger alternative frequency of the same programme when the reception fades. The TP, AF and EON labels next to the frequency show which of these services the station carries. When the station tags its RadioText with RT+ (RadioText Plus), the RadioText line shows the artist and title of what is playing. RDS CT should contain UTC date and time, but some stations incorrectly transmit local or completely bogus values. The clock is synchronized from RDS only once. To synchronize it again, disable and re-enable RDS CT or switch the receiver off and on.
@@ -93,6 +93,7 @@ The menu can be invoked by clicking the encoder button and is closed automatical
 * **DX Mode** - Weak signal listening. **On** turns off the soft mute that lowers the volume of weak stations, makes the audio blend to mono earlier on FM, and lowers the seek, Auto Store and Mem Scan thresholds, on FM, MW, LW and SW.
 * **FM Region** - FM de-emphasis time constant by region (50µs for EU/JP/AU and 75µs for the US).
 * **Capacitor** - Automatically adjusts the antenna tuning capacitor on MW1, MW2, MW3, and 160 m bands. Off by default; only works on receivers without a Hi-Z input circuit.
+* **Amp Class** - Select **AB** (default) or **D** on receivers with an NS4160 speaker amplifier. Class D can draw 10–30 mA less than Class AB, depending on volume. It may introduce noise when listening to weak stations. The LILYGO T-Embed SI4732 speaker amplifier is fixed at **D**.
 * **Calibration** - SSB calibration offset (-2000...2000, per mode/band).
 * **DSP Patches** - Select **Default** or an uploaded AM/SSB patch set. Manage these experimental patches on the web interface's **Patches** page.
 * **Load EiBi** - download the EiBi [schedule](#schedule) (requires Wi-Fi internet connection).
@@ -103,9 +104,9 @@ The menu can be invoked by clicking the encoder button and is closed automatical
   * **Channel** chooses between **Stable**, releases only, and **Beta**, which also offers the betas published before a release. Betas get the new features first and may still have rough edges.
   * **Previous FW** starts the firmware kept from before the last update, after a second click to confirm. The receiver keeps two firmware slots, and an update always goes to the one not in use, so the version before it stays there until the next update. Going back does not change the settings or memories.
   * **Recovery** restarts into the [recovery app](#recovery-app).
-* **USB Port** - USB serial mode: Off (default), [Ad hoc](remote.md#ad-hoc-protocol), or [CAT TS-480](remote.md#kenwood-cat-protocol). The selected protocol accepts [remote control](remote.md) commands over the USB serial port.
-* **TCP Port** - TCP control mode: Off (default), [Ad hoc](remote.md#ad-hoc-protocol), or [CAT TS-480](remote.md#kenwood-cat-protocol). One client can use the selected [remote control](remote.md#tcp-over-wi-fi) protocol over Wi-Fi on port 60000. Wi-Fi must be enabled separately.
-* **Bluetooth** - Bluetooth LE mode: Off (default), [Ad hoc](remote.md#ad-hoc-protocol), [CAT TS-480](remote.md#kenwood-cat-protocol), HID, or Unpair All. Ad hoc and CAT TS-480 expose the selected [remote control](remote.md) protocol over BLE. HID makes the receiver act as a BLE HID central and connect to supported Bluetooth remotes/keyboards so their buttons can control tuning and menu actions. Unpair All clears all saved Bluetooth bonds and then switches Bluetooth to Off. WARNING: it is not recommended to enable both Bluetooth and Wi-Fi at the same time (the receiver might become unstable).
+* **USB Port** - USB serial mode: Off (default), [Ad hoc](remote.md#ad-hoc-protocol), [CAT TS-2000](remote.md#kenwood-ts-2000-cat-protocol), or [FM-DX](remote.md#fm-dx-protocol). The selected protocol accepts [remote control](remote.md) commands over the USB serial port.
+* **TCP Port** - TCP control mode: Off (default), [Ad hoc](remote.md#ad-hoc-protocol), [CAT TS-2000](remote.md#kenwood-ts-2000-cat-protocol), or [FM-DX](remote.md#fm-dx-protocol). One client can use the selected [remote control](remote.md#tcp-over-wi-fi) protocol over Wi-Fi on port 60000. Wi-Fi must be enabled separately.
+* **Bluetooth** - Bluetooth LE mode: Off (default), [Ad hoc](remote.md#ad-hoc-protocol), [CAT TS-2000](remote.md#kenwood-ts-2000-cat-protocol), [FM-DX](remote.md#fm-dx-protocol), HID, or Unpair All. Ad hoc, CAT TS-2000, and FM-DX expose the selected [remote control](remote.md) protocol over BLE. HID makes the receiver act as a BLE HID central and connect to supported Bluetooth remotes/keyboards so their buttons can control tuning and menu actions. Unpair All clears all saved Bluetooth bonds and then switches Bluetooth to Off. WARNING: it is not recommended to enable both Bluetooth and Wi-Fi at the same time (the receiver might become unstable).
 * **Wi-Fi** - Wi-Fi mode: Off (default), Access Point, Access Point + Connect, Connect, Sync Only. More details on that below.
 * **Battery** - Show the battery as a voltage or as a percentage. The percentage follows the discharge curve of a lithium cell from the filtered voltage; while USB power is connected the receiver shows the charging symbol instead, as it cannot measure the cell then.
 * **About** - Informational screens (Help, Authors, System).
@@ -115,21 +116,29 @@ The menu can be invoked by clicking the encoder button and is closed automatical
 There are a couple of modes (2.4GHz only):
 
 * **Off** (default)
-* **AP Only** - Access Point mode. The receiver creates its own access point called `ATS-Mini` and starts the web server on <http://10.1.1.1>.
+* **AP Only** - Access Point mode. The receiver creates its own access point (default name `ATS-Mini`) and starts the web server on <http://10.1.1.1>.
 * **AP+Connect** - Access Point mode + try to connect to one of the three configured access points. If the connection succeeds, the receiver will synchronize the time every 4 hours and start the web server on both <http://10.1.1.1> and a dynamic IP address it got from the configured access point.
 * **Connect** - try to connect to one of the three configured access points, start the web server on a dynamic IP, then synchronize the time every 4 hours.
 * **Sync Only** - connect to synchronize the clock, then disable Wi-Fi. Wi-Fi is also disabled if connection or time synchronization times out.
 
+```{warning}
+Wi-Fi is off by default. In **AP Only** and **AP+Connect** modes, anyone within range can join the receiver's access point without a password. By default, the web interface has no login. Anyone who can reach it can read saved Wi-Fi names and passwords, see which frequency you are listening to, change settings, overwrite favorite stations, or replace the receiver's firmware.
+
+Use the receiver only on trusted networks and keep its web and TCP control ports off the public internet. After setup, select **Connect** to turn off the receiver's access point. Set both a username and a password on the **Wi-Fi** page to protect the configuration pages. The web interface uses unencrypted HTTP even with a login.
+```
+
 ### Initial configuration
+
+These steps use the default receiver name. If you renamed the receiver under **Config → Connectivity**, use its configured Wi-Fi name and mDNS address.
 
 1. Enable the **AP Only** mode (the receiver will briefly display its 10.1.1.1 IP address).
 2. Connect to the `ATS-Mini` access point from your phone or computer. There is no internet connection available on this access point. When connecting from a phone, it might be necessary to switch off the mobile data connection and any VPN/firewall software.
-3. Open a browser and visit the following URL: <http://10.1.1.1>. The status web page should open. Alternatively, you can try the mDNS address <atsmini.local> in your browser.
+3. Open a browser and visit the following URL: <http://10.1.1.1>. The status web page should open. Alternatively, you can try the mDNS address <http://ats-mini.local> in your browser.
 4. Click the `Wi-Fi` link, enter the network name and password for your access point, and press `Save`.
 5. Switch the Wi-Fi mode to **AP+Connect** or **Connect** (the receiver will briefly show its new dynamic IP address it got from a configured access point).
-6. Connect your phone/computer to the same access point and open the receiver’s new IP address or <atsmini.local> in your browser.
+6. Connect your phone/computer to the same access point and open the receiver’s new IP address or <http://ats-mini.local> in your browser.
 
-From now on you can switch the modes as you want and connect to your receiver either via the `ATS-Mini` internal access point (if enabled, mostly useful when there are no access points around), or via an external access point and a dynamic IP address. The receiver will always listen on the mDNS address <atsmini.local>.
+From now on you can switch the modes as you want and connect to your receiver either via the receiver’s internal access point (if enabled, mostly useful when there are no access points around), or via an external access point and a dynamic IP address. The default mDNS address is `ats-mini.local`.
 
 ```{hint}
 When on the go, you can set up a mobile Wi-Fi hotspot on your smartphone and use it to connect the receiver to the internet.
@@ -137,22 +146,34 @@ When on the go, you can set up a mobile Wi-Fi hotspot on your smartphone and use
 
 ### Web pages and settings
 
+#### Status page
+
 The `Status` page shows the network addresses, firmware version, date/time, band, frequency and mode, signal strength, signal-to-noise ratio, and battery voltage. Click `Download screenshot` to save an image of the receiver's display.
+
+#### Memory page
 
 The `Memory` page lets you edit slot names, bands, frequencies (in Hz), and modes. Use the up/down buttons to reorder slots, and press `Save` to apply changes to the receiver. `Export` downloads the current table as JSON; `Import` loads a previously exported file, including files from the legacy USB editor.
 
+#### Config page
+
 The `Config` page lets you set the UTC date/time manually or from the browser, and adjust display, radio, power, hardware, and USB/TCP/Bluetooth modes. See the [Settings menu](#settings-menu) for descriptions of shared settings.
 
-* `Off Timer`: changing the duration restarts its countdown; saving the same duration leaves it running.
-* `Half-step Encoder`: leave it off for the original EC11 20C20P encoder (20 clicks, 20 pulses), and enable it for an EC11 30C15P encoder (30 clicks, 15 pulses). Half-step mode is also required for the LILYGO T-Embed SI4732 hardware variant. See [discussion #87](https://github.com/esp32-si4732/ats-mini/discussions/87) for more information.
-* `Audio Clamp`: disable it for receivers without an audio clamp circuit to suppress clicks when muting or changing bands or modes. Leave it enabled for receivers with the circuit and for LILYGO T-Embed SI4732.
-* `Splash Screen`: upload or delete an optional [splash image](_static/splash-outdoor.png) shown when the receiver starts.
+##### Wi-Fi-only settings
 
-Wi-Fi and Bluetooth LE TX power can be changed only on the `Config` page, under Power. The defaults are 17 dBm for Wi-Fi and 0 dBm for Bluetooth LE. Changes apply immediately and are saved across restarts. Lower power reduces range and may disconnect remote controls or the web interface.
+* `Receiver Name` under **Connectivity** sets the Wi-Fi access point and Bluetooth name. The mDNS address uses the lowercase name with each space replaced by a hyphen, followed by `.local` (for example, `Shack Radio` becomes `shack-radio.local`). Enter up to 16 ASCII letters, digits, spaces or hyphens, starting and ending with a letter or digit. Clear the field to restore `ATS-Mini`. Save and restart the receiver to apply the name.
+* `Half-step Encoder`: leave it off for the original EC11 20C20P encoder (20 clicks, 20 pulses), and enable it for an EC11 30C15P encoder (30 clicks, 15 pulses). Half-step mode is also required for the LILYGO T-Embed SI4732 hardware variant. See [discussion #87](https://github.com/esp32-si4732/ats-mini/discussions/87) for more information.
+* `Audio Clamp`: disable it on receivers without an audio clamp circuit to help suppress clicks when changing bands or modes. Leave it enabled for receivers with the circuit. On LILYGO T-Embed SI4732 it defaults to disabled; the receiver uses amplifier muting regardless of this setting.
+* `Splash Screen`: upload or delete an optional [splash image](_static/splash-outdoor.png) shown when the receiver starts.
+* `Wi-Fi TX Power` defaults to 17 dBm and `Bluetooth LE TX Power` defaults to 0 dBm. Changes apply immediately and are saved across restarts. Lower power reduces range and may disconnect remote controls or the web interface.
+* `Measured Battery Voltage` calibrates the battery ADC. Unplug USB and measure across the battery terminals with the receiver running. Under **Config → Power**, enter the reading (3.00–4.20 V) and click **Save**. Leave the field blank for other settings changes. To restore the default calibration, enter `0` and save.
+
+#### Wi-Fi page
 
 The `Wi-Fi` page lets you select the Wi-Fi mode, configure up to three access points the receiver will try to connect to and add optional login and password to protect the memory, settings, Wi-Fi, and firmware update pages. Enable `Scan Hidden SSIDs` only if one of the configured access points does not broadcast its network name; leaving it off makes Wi-Fi connection faster. Changing Wi-Fi mode may disconnect the browser; Off and Sync Only disable the web interface.
 
 The `Remote` page (`/remote`) is an FM-DX style control panel: frequency, signal history, RDS PS, PI, PTY and RadioText, the AF and EON lists, band buttons, seek and step, presets kept in the browser and an RDS logger. It uses the same login as the other pages. To listen to the audio over the network as well, use the [PC companion](https://github.com/Danucosukosuko/UnleashedATS-Webserver).
+
+#### Update page
 
 Firmware updates are available through **Settings → Update FW** or the web interface's **Update** page, which also shows the notes of the release found and lets you change the update channel. See [updating over Wi-Fi](flash.md#update-over-wi-fi) for instructions.
 
@@ -166,6 +187,8 @@ The `Themes` page (`/themes`) lists the built-in and custom themes, each with a 
 * **Delete** removes a custom theme. Built-in themes cannot be deleted, but **Hide** takes them off the list in *Settings → Theme*, and **Show** puts them back.
 
 Custom themes are kept with the settings, and survive firmware updates.
+
+#### Patches page
 
 On the **Patches** page, upload and select experimental AM/SSB patches (see [discussion #377](https://github.com/esp32-si4732/ats-mini/discussions/377)):
 

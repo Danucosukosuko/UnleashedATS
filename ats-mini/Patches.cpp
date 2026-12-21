@@ -234,18 +234,18 @@ bool patchesTick()
 }
 
 // Only inactive slots can change; selection is blocked during file operations.
-void loadDSPPatch(uint8_t bandwidth, bool draw)
+bool loadDSPPatch(uint8_t bandwidth, bool draw)
 {
   if(currentMode == FM)
   {
     // The normal FM power-up discards any AM/SSB patch.
     loadedSlot = loadedMode = 255;
-    return;
+    return true;
   }
   uint8_t mode = isSSB()? PATCH_SSB : PATCH_AM;
   uint8_t slot = dspPatchesIdx;
   if(slot > PATCH_SET_COUNT || (slot && !LittleFS.exists(patchPath(slot, mode)))) slot = 0;
-  if(mode == loadedMode && slot == loadedSlot) return;
+  if(mode == loadedMode && slot == loadedSlot) return true;
 
   uint8_t *content = nullptr;
   size_t size = 0;
@@ -268,22 +268,30 @@ void loadDSPPatch(uint8_t bandwidth, bool draw)
     }
   }
 
+  bool loaded = true;
   if(mode == PATCH_SSB)
   {
     if(draw) drawMessage("Loading SSB");
-    rx.loadPatch(content? content : ssb_patch_content, content? size : sizeof(ssb_patch_content), bandwidth);
+    loaded = rx.loadSSBPatch(content? content : ssb_patch_content, content? size : sizeof(ssb_patch_content), bandwidth);
   }
   else if(content)
   {
     if(draw) drawMessage("Loading AM");
-    rx.loadAMPatch(content, size);
+    loaded = rx.loadAMPatch(content, size);
   }
   else if(mode == PATCH_AM && loadedMode == PATCH_AM && loadedSlot != 0 && loadedSlot != 255)
   {
     // setAM() does not power-cycle when already in AM.
-    rx.loadAMPatch(nullptr, 0);
+    loaded = rx.loadAMPatch(nullptr, 0);
   }
   free(content);
+  if(!loaded)
+  {
+    loadedSlot = loadedMode = 255;
+    statusShow(mode == PATCH_SSB? "SSB patch failed" : "AM patch failed", "Reselect band");
+    return false;
+  }
   loadedSlot = slot;
   loadedMode = mode;
+  return true;
 }

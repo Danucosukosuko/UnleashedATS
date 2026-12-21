@@ -4,7 +4,9 @@ UnleashedATS releases are named `v<CFW version>-<ATS-Mini version>`. The user ma
 
 <!-- towncrier release notes start -->
 
-## 1.03-2.46 (beta)
+## 1.03-2.51 (2026-12-21)
+
+The first stable release of the 1.03 features, now based on ATS-Mini v2.51.
 
 ### Added
 
@@ -18,6 +20,21 @@ UnleashedATS releases are named `v<CFW version>-<ATS-Mini version>`. The user ma
 
 - DX Watch logs the UTC date and time of each catch. Logs from earlier versions are converted.
 - The manual QR code points to the documentation at its new address, `/docs/`.
+
+### Included from ATS-Mini v2.47 to v2.51
+
+- Hold the **Volume** menu item for half a second to switch the main dial between tuning and volume. The radio remembers the choice and highlights the `Vol:` label when the dial controls volume.
+- **Amp Class** setting for the speaker amplifier: AB (default) or D. Class D can draw 10–30 mA less depending on the volume, but may add noise on weak stations.
+- **FM-DX protocol** over USB, TCP and Bluetooth, with tuning, seeking, signal and RDS reports and spectrum scans, for programs such as XDR-GTK.
+- The CAT option is now **CAT TS-2000**, which works better with flrig and fldigi.
+- Receiver name for the Wi-Fi access point, mDNS and Bluetooth, under **Config → Connectivity**. The default address changes from `atsmini.local` to `ats-mini.local`.
+- Battery calibration from the web Config page with a multimeter reading.
+- SSB and custom AM patches, EiBi schedules and firmware updates load faster, and a failed patch transfer is reported.
+- Zoom Menu shows the menu and the info panel in uppercase, except for the names of memories.
+- The amplifier is turned off during every mute when **Audio Clamp** is disabled, and muting works on the LILYGO T-Embed SI4732.
+- The receiver retries interrupted Wi-Fi connections and gives networks more time to assign an address.
+
+If Bluetooth was set to **HID**, select it again after updating: the new FM-DX option takes its place in the list.
 
 ## 1.02-2.46 (2026-11-28)
 
@@ -84,6 +101,76 @@ First UnleashedATS release, based on ATS-Mini v2.46 and the changes merged after
 - Encoder acceleration option in the Settings menu and Wi-Fi Config page, enabled by default ([#378](https://github.com/esp32-si4732/ats-mini/discussions/378)).
 - Add CAT TS-480 mode over USB, TCP, and Bluetooth to control tuning, reception mode, volume, squelch, and VFO A/B, with signal strength and automatic status reporting.
 - Add Wi-Fi and Bluetooth transmit power settings to the web interface.
+- Fix Bluetooth HID seeking sometimes stopping immediately on the same frequency.
+- Fix crashes when rapidly refreshing the web configuration pages.
+
+## 2.51 (2026-12-19)
+
+
+### Fixed
+
+- The receiver retries interrupted Wi-Fi connections during setup and gives networks more time to assign an IP address.
+
+## 2.50 (2026-12-05)
+
+
+### Changed
+
+- Custom AM patches load faster, and the receiver reports a failed transfer.
+
+## 2.49 (2026-12-05)
+
+
+### Added
+
+- Hold the Volume menu item for half a second to switch the main dial between tuning and volume. The radio remembers your choice and highlights the Vol: label when the dial controls volume. See [discussion #413](https://github.com/esp32-si4732/ats-mini/discussions/413).
+
+
+### Changed
+
+- EXPERIMENTAL: Switching to SSB loads the patch faster and reports a failed transfer.
+- EiBi schedules download faster. Firmware updates also download faster in Wi-Fi Connect mode.
+
+
+### Fixed
+
+- Fixed incorrect password errors when connecting with XDR-GTK over TCP and allowed its signal-report interval setting to take effect.
+
+## 2.48 (2026-11-30)
+
+
+### Added
+
+- Choose Class AB (default) or D for the NS4160 speaker amplifier in Settings or Wi-Fi Config. Class D can draw 10–30 mA less depending on volume, but may add noise on weak stations. LILYGO T-Embed SI4732 is fixed at Class D.
+
+
+### Changed
+
+- Improve compatibility with flrig and fldigi's Kenwood TS-2000 profiles, including radio identification and signal strength reporting. Rename the USB, TCP, and Bluetooth CAT option to CAT TS-2000.
+
+## 2.47 (2026-11-29)
+
+
+### Added
+
+- Add CAT TS-480 mode over USB, TCP, and Bluetooth to control tuning, reception mode, volume, squelch, and VFO A/B, with signal strength and automatic status reporting.
+- Add Wi-Fi and Bluetooth transmit power settings to the web interface.
+- Add a Capacitor toggle to the receiver's Settings menu, sharing the automatic antenna capacitor setting with the Wi-Fi Config page ([discussion #409](https://github.com/esp32-si4732/ats-mini/discussions/409)).
+- Added FM-DX control over USB, TCP, and Bluetooth, with FM/AM tuning and seeking, signal strength and RDS reports, and spectrum scans. See [discussion #381](https://github.com/esp32-si4732/ats-mini/discussions/381).
+- Calibrate the battery ADC from the Wi-Fi Config page using a multimeter reading, or enter 0 to restore the default calibration.
+- Encoder acceleration option in the Settings menu and Wi-Fi Config page, enabled by default ([#378](https://github.com/esp32-si4732/ats-mini/discussions/378)).
+- Set the receiver’s Wi-Fi access point, mDNS and Bluetooth name under **Config → Connectivity**. The default mDNS address changes from `atsmini.local` to `ats-mini.local`.
+
+
+### Changed
+
+- Fix speaker muting on LILYGO T-Embed SI4732 and default Audio Clamp to Absent.
+- Turn off the amplifier during all mute operations when Audio Clamp is disabled.
+- Zoom Menu now shows menu and info panel text in uppercase, except for memory slot names.
+
+
+### Fixed
+
 - Fix Bluetooth HID seeking sometimes stopping immediately on the same frequency.
 - Fix crashes when rapidly refreshing the web configuration pages.
 

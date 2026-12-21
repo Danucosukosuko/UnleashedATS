@@ -569,7 +569,10 @@ void otaTick()
     {
       // Clear stale cancellation input before starting the operation.
       consumeAbortPending();
-      otaDownloadLatest(phase == OTA_QUEUED);
+      const bool install = phase == OTA_QUEUED;
+      if(install) WiFi.setSleep(false);
+      otaDownloadLatest(install);
+      if(install) WiFi.setSleep(true);
       otaReview = false;
       if(ota.phase.load() != OTA_REBOOT_PENDING) ota.busy = false;
       if(otaReviewReady.exchange(false))

@@ -24,6 +24,11 @@ int getStrength(int rssi);
 
 // Get the signal levels that count as a station in the current mode
 void getSignalThresholds(uint8_t *minRssi, uint8_t *minSnr);
+// Rescale an 8-bit level with nearest rounding; sourceMax must be nonzero.
+inline uint8_t scaleLevel(uint8_t level, uint8_t sourceMax, uint8_t targetMax)
+{
+  return ((uint32_t)level * targetMax + sourceMax / 2) / sourceMax;
+}
 
 // Set, reset, toggle, or query switches
 bool sleepOn(int x = 2);
@@ -33,6 +38,11 @@ bool muteOn(uint8_t mode, int x = 2, bool muteAmp = false);
 // moving through a list does not thump the speaker at every step.
 void softVolume(bool down);
 void receiverShutdown();
+void enableAmp();
+// The active-low LILYGO board uses a fixed Class D VA2101.
+constexpr bool ampClassFixedD = AMP_ENABLE_LEVEL == LOW;
+extern std::atomic<bool> ampClassD;
+bool setAmpClassD(bool classD);
 
 // Configured duration is saved; a fresh countdown starts on power-up.
 extern uint16_t offTimerMinutes;

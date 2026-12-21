@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/Danucosukosuko/UnleashedATS/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Danucosukosuko/UnleashedATS?style=for-the-badge&color=d9a441&labelColor=1c1710"></a>
-  <img alt="Based on ATS-Mini v2.46" src="https://img.shields.io/badge/based%20on-ATS--Mini%20v2.46-a8946f?style=for-the-badge&labelColor=1c1710">
+  <img alt="Based on ATS-Mini v2.51" src="https://img.shields.io/badge/based%20on-ATS--Mini%20v2.51-a8946f?style=for-the-badge&labelColor=1c1710">
   <img alt="ESP32-S3" src="https://img.shields.io/badge/ESP32--S3-OSPI%20%7C%20QSPI-f2e6cf?style=for-the-badge&labelColor=1c1710">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-59c36a?style=for-the-badge&labelColor=1c1710"></a>
 </p>
@@ -40,12 +40,12 @@ FM-DX style remote control page.
 | 🔍 | **Mem Scan.** Hops through the memories, skipping the quiet ones and holding on a live channel. | Menu → Mem Scan |
 | ⚡ | **Seek Auto.** A third Seek mode that rebuilds the memories from a full band sweep. | Menu → Seek |
 | 🌙 | **DX Mode.** No soft mute on weak stations, earlier blend to mono on FM, more sensitive seek, on FM, MW, LW and SW. | Settings → DX Mode |
-| 🖥️ | **FM-DX style remote.** A web page at `/remote` with signal history, PS/PI/PTY/RT, AF and EON lists, presets and an RDS logger. | `http://atsmini.local/remote` |
+| 🖥️ | **FM-DX style remote.** A web page at `/remote` with signal history, PS/PI/PTY/RT, AF and EON lists, presets and an RDS logger. | `http://ats-mini.local/remote` |
 | 🔌 | **Everything over USB.** A JSON monitor with the full receiver state, plus seek, DX and mono commands, for the PC companion. | USB ad hoc protocol |
 | 🔄 | **Updates from this repository.** *Settings → Update FW* shows the notes of a new release before installing it, offers a **beta channel**, and goes back to the **previous firmware** with two clicks. | Settings → Update FW |
 | 🧰 | **Web updater.** Update from the browser over USB, with the variant detected and the settings kept, and watch and control the receiver live, screen included. | [Web updater](https://danucosukosuko.github.io/UnleashedATS/update/) |
 | 🛟 | **Recovery app.** A recovery app in a partition of its own, out of reach of updates: hold the encoder at power on to start either firmware slot, install a firmware from the browser or GitHub, erase data part by part or go to USB flashing, from the receiver or its own web page. It starts by itself when the firmware is broken, and an update that does not start is rolled back. | Power on |
-| 🎨 | **Theme editor.** Make your own color themes in the browser with a live preview on the receiver, and hide the built-in ones you do not use. | `http://atsmini.local/themes` |
+| 🎨 | **Theme editor.** Make your own color themes in the browser with a live preview on the receiver, and hide the built-in ones you do not use. | `http://ats-mini.local/themes` |
 | 👋 | **Welcome screen** the first time the firmware runs and after each update. | Boot |
 
 ## Fewer restrictions
@@ -58,7 +58,7 @@ for them.**
   mods, alternative layouts and power-user settings are all welcome, as long as they build, do not break the
   receiver for everyone else, and can be switched off when they change the default behavior.
 * Upstream fixes and features keep flowing in: UnleashedATS is rebased on new ATS-Mini releases, and the
-  version name says which one (`v1.00-2.46` is built on ATS-Mini 2.46).
+  version name says which one (`v1.03-2.51` is built on ATS-Mini 2.51).
 * See [CONTRIBUTING.md](CONTRIBUTING.md) for how to submit.
 
 The firmware itself also lifts limits that the official one keeps on purpose:
@@ -116,8 +116,8 @@ flash an official release the same way.
 
 ## Versions
 
-Releases are named `v<CFW version>-<ATS-Mini version>`, so `v1.00-2.46` is UnleashedATS 1.00 built on
-ATS-Mini 2.46. The receiver shows the same string in *Settings → About*.
+Releases are named `v<CFW version>-<ATS-Mini version>`, so `v1.03-2.51` is UnleashedATS 1.03 built on
+ATS-Mini 2.51. The receiver shows the same string in *Settings → About*.
 
 ## Station lists
 
@@ -130,7 +130,7 @@ format and the licenses.
 
 ## Remote control and the PC companion
 
-* **Web:** connect the receiver to Wi-Fi and open `http://atsmini.local/remote`.
+* **Web:** connect the receiver to Wi-Fi and open `http://ats-mini.local/remote`.
 * **USB:** enable *Settings → USB Port → Ad hoc*. Besides the [ad hoc commands](docs/source/remote.md),
   `J` toggles a JSON status line every 500 ms, `G`/`g` seek up and down, `X` toggles DX Mode and `Z` toggles mono.
 * **[UnleashedATS-Webserver](https://github.com/Danucosukosuko/UnleashedATS-Webserver):** a Python program for

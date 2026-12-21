@@ -94,9 +94,6 @@ bool drawStatus(int x, int y)
   return(false);
 }
 
-//
-// Draw zoomed menu item
-//
 bool marqueeActive = false;
 
 void drawMarquee(const char *text, int x, int y, int width, const lgfx::IFont *font, bool scroll)
@@ -128,14 +125,23 @@ void drawMarquee(const char *text, int x, int y, int width, const lgfx::IFont *f
   spr.clearClipRect();
 }
 
+static void drawTextBox(const char *text, bool scroll)
+{
+  const int left = MENU_OFFSET_X + MENU_WIDTH + 2;
+  const int width = 176;
+  spr.fillSmoothRoundRect(left + 1, RDS_OFFSET_Y - 2, width - 2, 26, 4, TH.menu_bg);
+  spr.setTextColor(TH.menu_item);
+  drawMarquee(text, left + 3, RDS_OFFSET_Y, width - 6, FONT_LARGE, scroll);
+  spr.drawRoundRect(left, RDS_OFFSET_Y - 3, width, 28, 4, TH.menu_border);
+}
+
+//
+// Draw zoomed menu item
+//
 void drawZoomedMenu(const char *text, bool force)
 {
-  if (!zoomMenu && !force) return;
-
-  spr.fillSmoothRoundRect(RDS_OFFSET_X - 72 + 1, RDS_OFFSET_Y - 3 + 1, 152, 26, 4, TH.menu_bg);
-  spr.setTextColor(TH.menu_item);
-  drawMarquee(text, RDS_OFFSET_X - 69, RDS_OFFSET_Y, 148, FONT_LARGE, !force);
-  spr.drawRoundRect(RDS_OFFSET_X - 72, RDS_OFFSET_Y - 3, 154, 28, 4, TH.menu_border);
+  if(!zoomMenu && !force) return;
+  drawTextBox(text, !force);
 }
 
 //
@@ -145,7 +151,7 @@ void drawMessage(const char *msg)
 {
   if(sleepOn()) return;
 
-  drawZoomedMenu(msg, true);
+  drawTextBox(msg, false);
   spr.pushSprite(0, 0);
 }
 

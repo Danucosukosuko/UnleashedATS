@@ -26,6 +26,7 @@
 #include <new>
 #include <mutex>
 #include <atomic>
+#include <cerrno>
 #include <WiFi.h>
 #include <AsyncTCP.h>
 #include <ESPAsyncWebServer.h>
@@ -71,6 +72,8 @@ static struct
   int usbMode, tcpMode, bleMode, rds, wifiPowerDbm, blePowerDbm;
   int utcOffset, themeIndex;
   bool clamp, reverseScroll, halfStep, acceleration, zoom, autoCapacitor;
+  int pendingAmpClass = -1; // A form may omit the amplifier setting.
+  float pendingBatteryFactor = 0; // Zero until a calibration or reset is requested.
   bool setClock;
   uint32_t epoch;
 } configSettings;
@@ -274,6 +277,11 @@ bool webTick()
       doFmRegion(configSettings.region - FmRegionIdx);
     if(fmStereoIdx != configSettings.stereo)
       doFmStereo(configSettings.stereo - fmStereoIdx);
+    if(configSettings.pendingBatteryFactor)
+    {
+      batteryFactor = configSettings.pendingBatteryFactor;
+      configSettings.pendingBatteryFactor = 0;
+    }
     currentBrt = configSettings.brightness;
     doBrt(0);
     currentSleep = configSettings.sleepTimer;
@@ -306,8 +314,15 @@ bool webTick()
       bleModeIdx = configSettings.bleMode;
       bleInit(bleModeIdx);
     }
-    audioClamp = configSettings.clamp;
-    digitalWrite(AUDIO_MUTE, audioClamp && (muteOn(MUTE_MAIN) || muteOn(MUTE_SQUELCH)));
+    if(audioClamp != configSettings.clamp)
+    {
+      audioClamp = configSettings.clamp;
+      // Switch hardware mute methods if the receiver is currently muted.
+      if(AUDIO_MUTE >= 0 && muteOn(MUTE_FORCE)) muteOn(MUTE_FORCE, true);
+    }
+    if(configSettings.pendingAmpClass >= 0)
+      setAmpClassD(configSettings.pendingAmpClass == 1);
+    configSettings.pendingAmpClass = -1;
     if(autoAntennaCapacitor != configSettings.autoCapacitor)
     {
       autoAntennaCapacitor = configSettings.autoCapacitor;
@@ -588,6 +603,10 @@ void webSetConfig(AsyncWebServerRequest *request)
   int layout, region, stereo, brightness, sleepTimer, sleepMode, offTimer;
   int usbMode, tcpMode, bleMode, rds, wifiPowerDbm, blePowerDbm;
   int utcOffset, themeIndex;
+  int ampClass = -1;
+  if(request->hasParam("ampclass", true) && !webConfigNumber(request, "ampclass", ampClass, ampClassFixedD ? 1 : 0, 1))
+    return request->send(400, "text/plain", "Invalid amplifier class.");
+
   if(!webConfigNumber(request, "uilayout", layout, 0, getTotalUILayouts() - 1) ||
      !webConfigNumber(request, "fmregion", region, 0, getTotalFMRegions() - 1) ||
      !webConfigNumber(request, "fmstereo", stereo, 0, getTotalFMStereoModes() - 1) ||
@@ -605,6 +624,28 @@ void webSetConfig(AsyncWebServerRequest *request)
      !webConfigNumber(request, "theme", themeIndex, 0, getTotalThemes() - 1))
     return request->send(400, "text/plain", "Invalid configuration value. Reload the Config page and try again.");
 
+  auto *nameParam = request->getParam("receivername", true);
+  if(nameParam && !receiverNameValid(nameParam->value()))
+    return request->send(400, "text/plain", "Use up to 16 ASCII letters, digits, spaces or hyphens for the receiver name. Start and end with a letter or digit.");
+
+  float factor = 0; // Preserve the current or pending factor on an ordinary save.
+  if(request->hasParam("batteryvoltage", true))
+  {
+    const String &value = request->getParam("batteryvoltage", true)->value();
+    if(value.length())
+    {
+      char *end;
+      errno = 0;
+      double volts = strtod(value.c_str(), &end);
+      if(errno == ERANGE || end != value.c_str() + value.length() ||
+         !(volts == 0 || (volts >= 3.0 && volts <= 4.2)))
+        return request->send(400, "text/plain", "Enter 3.00 to 4.20 V to calibrate or 0 to restore the default.");
+      factor = volts == 0 ? DEFAULT_BATTERY_FACTOR : batteryCalibrationFactor(volts);
+      if(!factor)
+        return request->send(400, "text/plain", "Battery ADC reading is out of range.");
+    }
+  }
+
   uint32_t epoch;
   bool setClock = false;
 
@@ -619,43 +660,36 @@ void webSetConfig(AsyncWebServerRequest *request)
     }
   }
 
-  if(request->hasParam("deletesplash", true))
+  bool deleteSplash = request->hasParam("deletesplash", true);
+  auto *upload = request->getParam("splash", true, true);
+  bool installSplash = !deleteSplash && upload && !upload->value().isEmpty();
+  if(installSplash)
   {
-    LittleFS.remove(SPLASH_TEMP_PATH);
-    LittleFS.remove(SPLASH_PATH);
+    SplashUploadState *state = static_cast<SplashUploadState *>(request->_tempObject);
+    if(state && state->tooLarge)
+      return request->send(413, "text/plain", "The splash image must not exceed 512 KB.");
+
+    if(!upload->value().endsWith(".png"))
+      return request->send(400, "text/plain", "The splash image filename must end in .png.");
+
+    if(!LittleFS.exists(SPLASH_TEMP_PATH))
+      return request->send(500, "text/plain", "The splash image could not be stored.");
+
+    String error = splashValidate();
+    if(!error.isEmpty())
+      return request->send(400, "text/plain", error);
   }
-  else if(request->hasParam("splash", true, true))
+
+  if(nameParam && !prefsSaveReceiverName(nameParam->value()))
+    return request->send(500, "text/plain", "Could not save the receiver name.");
+
+  if((deleteSplash && LittleFS.exists(SPLASH_PATH) && !LittleFS.remove(SPLASH_PATH)) ||
+     (installSplash && !LittleFS.rename(SPLASH_TEMP_PATH, SPLASH_PATH)))
   {
-    String filename = request->getParam("splash", true, true)->value();
-
-    if(filename != "")
-    {
-      SplashUploadState *state = static_cast<SplashUploadState *>(request->_tempObject);
-      if(state && state->tooLarge)
-        return request->send(413, "text/plain", "The splash image must not exceed 512 KB.");
-
-      if(!filename.endsWith(".png"))
-      {
-        LittleFS.remove(SPLASH_TEMP_PATH);
-        return request->send(400, "text/plain", "The splash image filename must end in .png.");
-      }
-
-      if(!LittleFS.exists(SPLASH_TEMP_PATH))
-        return request->send(500, "text/plain", "The splash image could not be stored.");
-
-      String error = splashValidate();
-      if(error != "")
-      {
-        LittleFS.remove(SPLASH_TEMP_PATH);
-        return request->send(400, "text/plain", error);
-      }
-
-      if(!LittleFS.rename(SPLASH_TEMP_PATH, SPLASH_PATH))
-      {
-        LittleFS.remove(SPLASH_TEMP_PATH);
-        return request->send(500, "text/plain", "The splash image could not be installed.");
-      }
-    }
+    String error = deleteSplash? "The splash image could not be deleted." : "The splash image could not be installed.";
+    if(nameParam) error += " The receiver name was saved.";
+    error += " Other settings were not applied.";
+    return request->send(500, "text/plain", error);
   }
 
   {
@@ -672,6 +706,7 @@ void webSetConfig(AsyncWebServerRequest *request)
     configSettings.layout = layout;
     configSettings.region = region;
     configSettings.stereo = stereo;
+    if(factor) configSettings.pendingBatteryFactor = factor;
     configSettings.brightness = brightness;
     configSettings.sleepTimer = sleepTimer;
     configSettings.sleepMode = sleepMode;
@@ -681,6 +716,7 @@ void webSetConfig(AsyncWebServerRequest *request)
     configSettings.bleMode = bleMode;
     configSettings.wifiPowerDbm = wifiPowerDbm;
     configSettings.blePowerDbm = blePowerDbm;
+    if(ampClass >= 0) configSettings.pendingAmpClass = ampClass;
     configSettings.clamp = request->hasParam("audioclamp", true);
     configSettings.autoCapacitor = request->hasParam("autoantcap", true);
     configSettings.pending = true;
@@ -786,6 +822,16 @@ static String webPage(const char *body, const char *title, std::initializer_list
   return page;
 }
 
+static float webBatteryVoltage()
+{
+  float factor;
+  {
+    std::lock_guard<std::mutex> lock(configSettings.mutex);
+    factor = configSettings.pendingBatteryFactor ? configSettings.pendingBatteryFactor : batteryFactor;
+  }
+  return batteryRead(factor);
+}
+
 static const String webRadioPage()
 {
   String ip = "";
@@ -824,7 +870,7 @@ static const String webRadioPage()
   else
   {
     ip = WiFi.softAPIP().toString();
-    ssid = String(RECEIVER_NAME);
+    ssid = receiverName;
   }
 
   return webPage(pageStatus, pageStatusTitle, {
@@ -833,7 +879,7 @@ static const String webRadioPage()
     {"mac", String(getMACAddress())}, {"version", String(getVersion(true))},
     {"time", receiverTime}, {"band", getCurrentBand()->bandName},
     {"frequency", freq}, {"mode", bandModeDesc[currentMode]},
-    {"rssi", String(rssi)}, {"snr", String(snr)}, {"battery", String(batteryMonitor())}
+    {"rssi", String(rssi)}, {"snr", String(snr)}, {"battery", String(webBatteryVoltage())}
   }, {
     {"navigation", [](String &out) { webNavigation(out, "/"); }}
   });
@@ -987,7 +1033,7 @@ const String webConfigPage()
   int layout, region, stereo, brightness, sleepTimer, sleepMode, offTimer;
   int usbMode, tcpMode, bleMode, rds, wifiPowerDbm, blePowerDbm;
   int utcOffset, themeIndex;
-  bool clamp, reverseScroll, halfStep, acceleration, zoom, autoCapacitor;
+  bool clamp, classD, reverseScroll, halfStep, acceleration, zoom, autoCapacitor;
   {
     // A redirect may arrive before the main task has applied the saved values.
     std::lock_guard<std::mutex> lock(configSettings.mutex);
@@ -1010,16 +1056,31 @@ const String webConfigPage()
     bleMode = configSettings.pending ? configSettings.bleMode : bleModeIdx;
     if(bleMode == BLE_UNPAIR_ALL) bleMode = BLE_OFF;
     wifiPowerDbm = configSettings.pending ? configSettings.wifiPowerDbm : ::wifiPowerDbm.load();
-    blePowerDbm = configSettings.pending ? configSettings.blePowerDbm : ::blePowerDbm.load();
+    blePowerDbm = configSettings.pending ? configSettings.blePowerDbm : ::blePowerDbm;
+    classD = configSettings.pendingAmpClass >= 0 ? configSettings.pendingAmpClass == 1 : ampClassD.load();
     clamp = configSettings.pending ? configSettings.clamp : audioClamp;
     autoCapacitor = configSettings.pending ? configSettings.autoCapacitor : autoAntennaCapacitor;
   }
   String splashResolution = String(spr.width()) + "x" + String(spr.height());
 
+  String savedName = prefsReceiverName();
+  String nextName = savedName.isEmpty()? String(RECEIVER_NAME) : savedName;
+  String nameNotice;
+  if(nextName != receiverName)
+  {
+    nameNotice = "After restart, open " + receiverHostname(nextName) + ".local.";
+    if(wifiModeIdx == NET_AP_ONLY || wifiModeIdx == NET_AP_CONNECT)
+      nameNotice += " Wi-Fi access point: " + nextName + ".";
+  }
+
   return webPage(pageConfig, pageConfigTitle, {
-    {"title", pageConfigTitle},
+    {"title", pageConfigTitle}, {"receiver_name", savedName}, {"name_notice", nameNotice},
+    {"default_name", RECEIVER_NAME}, {"name_max", String(RECEIVER_NAME_MAX)},
+    {"battery_voltage", String(webBatteryVoltage(), 2)},
     {"brightness", String(brightness)}, {"sleep_timer", String(sleepTimer)},
     {"off_timer", String(offTimer)}, {"audio_clamp", clamp? "CHECKED" : ""},
+    {"amp_disabled", ampClassFixedD? "DISABLED" : ""},
+    {"amp_d", classD? "SELECTED" : ""},
     {"auto_ant_cap", autoCapacitor? "CHECKED" : ""},
     {"scroll", reverseScroll? "CHECKED" : ""},
     {"encoder_acceleration", acceleration? "CHECKED" : ""},

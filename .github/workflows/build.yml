@@ -262,10 +262,10 @@ jobs:
           NOTES=$(python source/tools/release_notes.py "artifact/UnleashedATS-$SLUG-ospi/CHANGELOG.md" "$SLUG")
           if [ -n "$NOTES" ]; then
             # shellcheck disable=SC2086
-            echo "$NOTES" | gh release create "$SLUG" --repo '${{ github.repository }}' $FLAGS --notes-file -
+            echo "$NOTES" | gh release create "$SLUG" --title "UnleashedATS $SLUG" --repo '${{ github.repository }}' $FLAGS --notes-file -
           else
             # shellcheck disable=SC2086
-            gh release create "$SLUG" --repo '${{ github.repository }}' $FLAGS --generate-notes
+            gh release create "$SLUG" --title "UnleashedATS $SLUG" --repo '${{ github.repository }}' $FLAGS --generate-notes
           fi
       - name: Upload release artifacts
         env:
