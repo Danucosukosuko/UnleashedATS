@@ -28,12 +28,52 @@ on:
   workflow_dispatch:
     inputs:
       revision:
-        description: "A tag to release, e.g. v1.00"
+        description: "Tag to release, e.g. v1.03-2.51. Empty: the version in Common.h"
         type: string
         required: false
 
 jobs:
+  version:
+    # Started by hand, tags the version in Common.h unless the tag exists, and
+    # the jobs below build and release that tag. Otherwise it does nothing.
+    name: Release version
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - name: Checkout repository
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Tag the version
+        id: tag
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TAG: ${{ inputs.revision }}
+        run: |
+          value() { awk -v name="$1" '$1 == "#define" && $2 == name { print $3 }' ats-mini/Common.h; }
+          CFW=$(value VER_CFW) APP=$(value VER_APP) BETA=$(value VER_BETA)
+          VERSION=$(printf 'v%d.%02d-%d.%02d' $((CFW / 100)) $((CFW % 100)) $((APP / 100)) $((APP % 100)))
+          if [ "$BETA" != 0 ]; then VERSION="$VERSION-beta$BETA"; fi
+          TAG="${TAG:-$VERSION}"
+          if ! git rev-parse -q --verify "refs/tags/$TAG" > /dev/null; then
+            if [ "$TAG" != "$VERSION" ]; then
+              echo "::error::$TAG does not exist, and Common.h says $VERSION"
+              exit 1
+            fi
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$TAG" -m "Version ${TAG#v}"
+            git push origin "refs/tags/$TAG"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
   tests:
+    needs: version
     name: Unit tests
     runs-on: ubuntu-24.04
     permissions:
@@ -42,11 +82,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
         with:
-          ref: "${{ github.event.inputs.revision || github.ref }}"
+          ref: "${{ needs.version.outputs.tag || github.ref }}"
       - name: Run unit tests
         run: make -C ats-mini test
 
   bootloader:
+    needs: version
     name: build bootloader
     # The ESP-IDF bootloader with the recovery app option, see tools/bootloader
     runs-on: ubuntu-24.04
@@ -57,7 +98,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
         with:
-          ref: "${{ github.event.inputs.revision || github.ref }}"
+          ref: "${{ needs.version.outputs.tag || github.ref }}"
       - name: Build the bootloader
         shell: bash
         run: |
@@ -75,7 +116,7 @@ jobs:
           path: bootloader.bin
 
   build:
-    needs: [tests, bootloader]
+    needs: [version, tests, bootloader]
     name: build ${{ matrix.board.artifact-suffix }}
     # compile-sketches@v1 pins Python 3.12.4, unavailable on Ubuntu 26.04.
     runs-on: ubuntu-24.04
@@ -126,7 +167,7 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
-          ref: "${{ github.event.inputs.revision || github.ref }}"
+          ref: "${{ needs.version.outputs.tag || github.ref }}"
 
       - name: Get version slug
         id: slug

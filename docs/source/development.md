@@ -152,7 +152,7 @@ Once you are happy, add the resulting colors to `Theme.cpp`, or make the theme i
 3. Generate the CHANGELOG.md by running `uv run towncrier build --version X.XX`
 4. Add and commit the changes with a message like "Release X.XX", then push them to the repository
 5. Once the build is complete, download, flash and test it!
-6. Tag the release and push the tag `git tag -a vX.XX -m 'Version X.XX' && git push --follow-tags` (the tag should start with `v`!)
+6. Tag the release and push the tag `git tag -a vX.XX -m 'Version X.XX' && git push --follow-tags` (the tag should start with `v`!). Or run the **Build Firmware** workflow from the Actions page on `main`, with the revision empty: it tags the version in `Common.h` and publishes it.
 
 UnleashedATS tags are `v<CFW version>-<ATS-Mini version>`, such as `v1.02-2.46`, with `VER_CFW` in `Common.h` holding the CFW version. A beta of an upcoming release is tagged `v1.02-2.46-beta1`, with `VER_BETA` set to the beta number (it is `0` for releases). The build publishes betas as prereleases, which only the beta update channel offers, with the CHANGELOG section of the release they lead to as their notes.
 
