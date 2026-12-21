@@ -1272,7 +1272,7 @@ static void clickMemScan(bool shortPress)
 bool tuneToFrequency(uint32_t freq, uint8_t mode)
 {
   bool sameKind = (bands[bandIdx].bandMode==FM) == (mode==FM);
-  int band = findBand(freq, mode, sameKind? bandIdx : -1);
+  int band = findBand(freq, mode, sameKind? bandIdx : -1, -1);
   if(band<0) return(false);
 
   if(band==bandIdx && currentMode==mode)
