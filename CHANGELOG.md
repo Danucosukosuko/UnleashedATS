@@ -15,6 +15,7 @@ The first stable release of the 1.03 features, now based on ATS-Mini v2.51.
 - **Backups**: the web updater saves the settings, band states, memories, custom themes and station list choices to a file on your computer, optionally with the Wi-Fi networks, and restores them. It saves one before installing a firmware. USB commands `K`, `k` and `&`.
 - **DX Watch log** on the receiver: *DX Watch → Log* lists the catches, newest first; click one to tune it, or clear the log.
 - The web updater reads the DX Watch log over USB and saves it as CSV, or in the URDS format FMLIST uses for RDS logs. USB command `D`.
+- *Settings → Speaker* turns the speaker off by hand, for receivers where it keeps playing with headphones plugged in. Boards whose headphone amplifier shares its enable line with the speaker lose the headphones too.
 
 ### Changed
 

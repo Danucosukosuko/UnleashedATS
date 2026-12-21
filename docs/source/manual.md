@@ -94,6 +94,7 @@ The menu can be invoked by clicking the encoder button and is closed automatical
 * **FM Region** - FM de-emphasis time constant by region (50µs for EU/JP/AU and 75µs for the US).
 * **Capacitor** - Automatically adjusts the antenna tuning capacitor on MW1, MW2, MW3, and 160 m bands. Off by default; only works on receivers without a Hi-Z input circuit.
 * **Amp Class** - Select **AB** (default) or **D** on receivers with an NS4160 speaker amplifier. Class D can draw 10–30 mA less than Class AB, depending on volume. It may introduce noise when listening to weak stations. The LILYGO T-Embed SI4732 speaker amplifier is fixed at **D**.
+* **Speaker** - On (default) or Off. The headphone jack normally disconnects the speaker by itself, with a mechanical contact. If the speaker keeps playing with headphones plugged in, set it to Off. On boards where the headphone amplifier shares its enable line with the speaker, this silences the headphones too; set it back to On there.
 * **Calibration** - SSB calibration offset (-2000...2000, per mode/band).
 * **DSP Patches** - Select **Default** or an uploaded AM/SSB patch set. Manage these experimental patches on the web interface's **Patches** page.
 * **Load EiBi** - download the EiBi [schedule](#schedule) (requires Wi-Fi internet connection).

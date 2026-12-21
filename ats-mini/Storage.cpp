@@ -252,6 +252,7 @@ void prefsSave(uint32_t items)
     prefs.putBool("BattPct",      batteryShowPercent); // Battery as a percentage
     prefs.putUChar("UpdChan",     otaChannel);     // Releases only, or betas too
     if(!ampClassFixedD) prefs.putBool("AmpClassD", ampClassD);
+    prefs.putBool("Speaker",      speakerOn);      // Speaker amplifier in use
     prefs.putBool("AudioClamp",   audioClamp);     // Hardware audio clamp present
     prefs.putBool("AutoAntCap", autoAntennaCapacitor);
     prefs.putUChar("DSPPatchset", dspPatchesIdx);  // DSP patches
@@ -352,6 +353,7 @@ bool prefsLoad(uint32_t items)
     batteryShowPercent = prefs.getBool("BattPct", false);       // Battery as a percentage
     otaChannel     = prefs.getUChar("UpdChan", OTA_STABLE) ? OTA_BETA : OTA_STABLE; // Update channel
     if(!ampClassFixedD) ampClassD = prefs.getBool("AmpClassD", false);
+    speakerOn      = prefs.getBool("Speaker", true);            // Speaker amplifier in use
     audioClamp     = prefs.getBool("AudioClamp", AUDIO_MUTE >= 0);        // Hardware audio clamp present
     autoAntennaCapacitor = prefs.getBool("AutoAntCap", false);
     dspPatchesIdx  = prefs.getUChar("DSPPatchset", DSP_PATCHES_DEFAULT); // Uploaded patch set

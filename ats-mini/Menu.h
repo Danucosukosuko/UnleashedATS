@@ -67,6 +67,7 @@
 #define CMD_DXLOG      0x4200 // DX Watch log
 #define CMD_PTYSEARCH  0x4300 // PTY Search
 #define CMD_AMP_CLASS  0x4400 // Speaker amplifier class
+#define CMD_SPEAKER    0x4500 // Speaker on or off
 
 // UI Layouts
 #define UI_DEFAULT  0

@@ -167,9 +167,12 @@ const char *getMACAddress()
 
 std::atomic<bool> ampClassD{ampClassFixedD};
 
+bool speakerOn = true;
+
 // Startup and hardware mute both hold the amp off for more than 100 us.
 void enableAmp()
 {
+  if(!speakerOn) return;
   if(digitalRead(PIN_AMP_EN) == AMP_ENABLE_LEVEL) return;
   if(!ampClassFixedD && ampClassD)
   {
@@ -184,6 +187,16 @@ void enableAmp()
     interrupts();
   }
   else digitalWrite(PIN_AMP_EN, AMP_ENABLE_LEVEL);
+}
+
+// The jack cuts the speaker with a switch of its own, which the firmware
+// cannot see. This turns the speaker amplifier off by hand.
+void setSpeaker(bool on)
+{
+  speakerOn = on;
+  if(!on) digitalWrite(PIN_AMP_EN, !AMP_ENABLE_LEVEL);
+  // Without a clamp the amplifier stays off while muted, until unmuted
+  else if(!muteOn(MUTE_FORCE) || (AUDIO_MUTE >= 0 && audioClamp)) enableAmp();
 }
 
 bool setAmpClassD(bool classD)
